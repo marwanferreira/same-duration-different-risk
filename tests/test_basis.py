@@ -1,9 +1,11 @@
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 import unittest
 
 from curve_risk.backtest import LOOKBACK
 from curve_risk.basis import (
+    Attribution,
+    BasisMark,
     CurvePair,
     align_curves,
     attribute,
@@ -11,6 +13,7 @@ from curve_risk.basis import (
     evaluate_basis,
     factor_move,
     load_basis,
+    peak_joint_exceptions,
     portfolios,
 )
 from curve_risk.market_data import HISTORY, RECENT_CURVES, load_curves
@@ -67,6 +70,22 @@ class BasisTests(unittest.TestCase):
         self.assertEqual(before.joint_var, after.joint_var)
         self.assertNotEqual(before.attribution.total, after.attribution.total)
         self.assertGreater(before.joint_var, before.rate_only_var)
+
+    def test_exception_window_is_full_and_breaks_ties_by_first_date(self):
+        start = date(2026, 1, 1)
+        marks = [
+            BasisMark(
+                start + timedelta(days=index), start + timedelta(days=index + 1),
+                -loss, Attribution(0, -loss, -loss), 0, 2,
+            )
+            for index, loss in enumerate((1, 3, 4, 2, 5))
+        ]
+        window = peak_joint_exceptions(marks, sessions=3)
+        self.assertEqual(window.exceptions, 2)
+        self.assertEqual(window.first, start + timedelta(days=1))
+        self.assertEqual(window.last, start + timedelta(days=3))
+        with self.assertRaises(ValueError):
+            peak_joint_exceptions(marks, sessions=6)
 
     def test_missing_broad_mark_is_rejected(self):
         with self.assertRaisesRegex(ValueError, str(self.realized_on)):

@@ -4,7 +4,15 @@ import json
 from datetime import date
 from pathlib import Path
 
-from .basis import CurvePair, case_payload, evaluate_basis, validation_rows, write_audit
+from .basis import (
+    LATER_PERIOD,
+    CurvePair,
+    case_payload,
+    evaluate_basis,
+    peak_joint_exceptions,
+    validation_rows,
+    write_audit,
+)
 from .backtest import TEST_START
 
 CASES = {
@@ -25,9 +33,22 @@ def write_basis_review(pairs: dict[date, CurvePair], output: Path) -> dict:
         if day >= TEST_START:
             tenors = pair.basis_bp()
             history.append([str(day), round(tenors[1], 4), round(tenors[9], 4)])
-    payload = {"cases": cases, "validation": validation}
+    follow_up = [mark for mark in marks if mark.realized_on >= LATER_PERIOD]
+    window = peak_joint_exceptions(follow_up)
+    payload = {
+        "cases": cases, "validation": validation,
+        "window": {
+            "first": str(window.first), "last": str(window.last),
+            "sessions": window.sessions, "exceptions": window.exceptions,
+        },
+    }
     encoded = json.dumps(payload, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
-    write_audit(marks, validation, cases, output)
+    write_audit(marks, validation, cases, window, output)
     html = TEMPLATE.read_text(encoding="utf-8").replace("__BASIS_DATA__", encoded)
     (output / "basis.html").write_text(html, encoding="utf-8")
-    return payload | {"history": history}
+    return payload | {
+        "history": history,
+        "follow_up": [
+            (mark.realized_on, -mark.attribution.total, mark.joint_var) for mark in follow_up
+        ],
+    }

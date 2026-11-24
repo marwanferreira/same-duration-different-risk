@@ -19,4 +19,9 @@ Source: ECB statistics. €100m simulated barbell discounted on the all-ratings 
 | 2026 follow-up | Benchmark only | 228 | 127 | 5.7 | €24,436 |
 | 2026 follow-up | Benchmark + basis | 228 | 12 | 5.7 | €6,127 |
 
+## 2026 exception concentration
+
+The earliest 20-session window with the maximum joint VaR exception count ran from 2026-09-10 to 2026-10-07, with **6 exceptions**.
+The interval was selected after scoring all full windows. The count describes where misses concentrated and carries no standalone significance claim.
+
 The benchmark-only model holds the basis fixed. The joint model reuses date-matched benchmark and basis moves from the prior 250 observations. Both forecast the same next-session hedged P&L. The aggregate basis can reflect issuer mix, liquidity and credit effects. Holdings and hedges are hypothetical and exclude execution and financing costs.

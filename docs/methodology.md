@@ -16,7 +16,7 @@ For a given observed curve change, the daily attribution is additive.
 | Nonlinear P&L | Revalue the three-node interpolated curve and subtract the linear estimate |
 | Between-node P&L | Revalue all ten observed tenors and subtract the interpolated revaluation |
 
-Scenario P&L includes the signed mark-to-market change of each hedge bond. Cash earns zero over the session. The standalone controlled experiment also reverses a long-end-only shock to solve for a €500,000 loss. [Controlled experiment](reports/controlled-experiment.md)
+Scenario P&L includes the signed mark-to-market change of each hedge bond. Cash earns zero over the session. The standalone controlled experiment also reverses a long-end-only shock to solve for a €500,000 loss. [Controlled experiment](reports/controlled-experiment.md) · [Scenario chart](assets/curve-twist.png)
 
 ## Daily validation
 
@@ -38,7 +38,7 @@ The validation scores every eligible next-session mark in 2020–2025 and Januar
 
 ### VaR forecasts
 
-Historical VaR uses the empirical 97.5% quantile from the same full-revaluation scenario losses. The Gaussian EWMA model uses normalized weights with 0.94 decay and a zero-mean normal approximation. Both forecast the next observed session. Evaluation records exception counts, consecutive runs, the peak count in 20 sessions, and mean quantile loss. The illustrative €50,000 escalation limit in the demo is a separate control. A date mismatch in the stale-input drill withholds the case results. [VaR backtest](reports/var-backtest.md)
+Historical VaR uses the empirical 97.5% quantile from the same full-revaluation scenario losses. The Gaussian EWMA model uses normalized weights with 0.94 decay and a zero-mean normal approximation. Both forecast the next observed session. Evaluation records exception counts, consecutive runs, the peak count in 20 sessions, and mean quantile loss. The illustrative €50,000 escalation limit in the demo is a separate control. A date mismatch in the stale-input drill withholds the case results. [VaR backtest](reports/var-backtest.md) · [VaR chart](assets/var-backtest.png) · [Interactive case results](reports/review-cases.md)
 
 ## Sovereign basis experiment
 
@@ -47,6 +47,8 @@ This experiment prices a separate €100m barbell on the ECB **all-ratings** eur
 For each fixed book and hedge, value the portfolio in four states. The two factors are the benchmark curve and the basis. Reprice with both unchanged, with each factor changed on its own, and with both changed together. Average each factor's marginal P&L across the two possible orders. This two-factor Shapley attribution splits the nonlinear interaction evenly and reconciles to full revaluation. Positive DV01 is expressed as euro loss per basis point of a small upward move.
 
 Both historical VaR models use the same as-of holdings, the same previous 250 dates, and the same next-session hedged P&L for scoring. Benchmark-only VaR holds the basis fixed. Joint VaR replays benchmark and basis shocks from the same historical dates, preserving dependence between them. The difference in forecast performance measures the impact of this omitted factor in the simulated book. [Sovereign basis results](reports/sovereign-basis.md)
+
+The exception-concentration check scans full 20-session windows in the 2026 follow-up. It reports the earliest window tied for the maximum count. The window is selected after observing the losses and gives a descriptive view of clustering.
 
 The ECB all-ratings curve includes AAA issuers. Its difference from the AAA curve is an aggregate sovereign basis that can reflect issuer mix, liquidity and credit effects. The laboratory models hypothetical cash flows at the two fitted curves. The stress controls apply parallel shifts to each factor and keep the cash-flow amounts and timing fixed.
 

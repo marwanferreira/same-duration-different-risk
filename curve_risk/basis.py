@@ -3,6 +3,7 @@
 import csv
 from dataclasses import dataclass
 from datetime import date
+from itertools import accumulate
 from math import expm1, fsum
 from pathlib import Path
 from statistics import mean
@@ -64,6 +65,28 @@ class BasisMark:
     attribution: Attribution
     rate_only_var: float
     joint_var: float
+
+
+@dataclass(frozen=True)
+class ExceptionWindow:
+    first: date
+    last: date
+    sessions: int
+    exceptions: int
+
+
+def peak_joint_exceptions(marks: list[BasisMark], sessions: int = 20) -> ExceptionWindow:
+    """Return the first full window with the most joint-VaR exceptions."""
+    if not 0 < sessions <= len(marks):
+        raise ValueError("The exception window needs a positive, complete sample.")
+    totals = list(accumulate(
+        (-mark.attribution.total > mark.joint_var for mark in marks), initial=0
+    ))
+    end = max(range(sessions, len(totals)), key=lambda stop: totals[stop] - totals[stop - sessions])
+    start = end - sessions
+    return ExceptionWindow(
+        marks[start].realized_on, marks[end - 1].realized_on, sessions, totals[end] - totals[start],
+    )
 
 
 def align_curves(
@@ -182,7 +205,10 @@ def case_payload(mark: BasisMark, pairs: dict[date, CurvePair]) -> dict:
     }
 
 
-def write_audit(marks: list[BasisMark], validation: list[dict], cases: list[dict], output: Path) -> None:
+def write_audit(
+    marks: list[BasisMark], validation: list[dict], cases: list[dict],
+    window: ExceptionWindow, output: Path,
+) -> None:
     output.mkdir(parents=True, exist_ok=True)
     with (output / "sovereign_basis.csv").open("w", newline="", encoding="utf-8") as target:
         writer = csv.writer(target, lineterminator="\n")
@@ -217,7 +243,12 @@ def write_audit(marks: list[BasisMark], validation: list[dict], cases: list[dict
             f'{row["expected"]:.1f} | {euro(row["score"])} |'
         )
     lines.extend([
-        "", "The benchmark-only model holds the basis fixed. The joint model reuses date-matched benchmark "
+        "", "## 2026 exception concentration", "",
+        f"The earliest {window.sessions}-session window with the maximum joint VaR exception count "
+        f"ran from {window.first} to {window.last}, with **{window.exceptions} exceptions**.",
+        "The interval was selected after scoring all full windows. The count describes where misses "
+        "concentrated and carries no standalone significance claim.", "",
+        "The benchmark-only model holds the basis fixed. The joint model reuses date-matched benchmark "
         "and basis moves from the prior 250 observations. Both forecast the same next-session hedged P&L. "
         "The aggregate basis can reflect issuer mix, liquidity and credit effects. "
         "Holdings and hedges are hypothetical and exclude execution and financing costs.", "",
