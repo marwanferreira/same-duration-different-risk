@@ -2,6 +2,16 @@
 
 **A euro bond risk lab that measures what matching duration misses, how much hedge exposure buys protection, and where VaR forecasts still fail.**
 
+## Start with the interactive demo
+
+Download [risk_review.html](examples/risk_review.html) and open it in a browser. It works offline with the calculations embedded.
+
+On **30 August 2022**, the key-rate-hedged barbell crossed its illustrative €50,000 loss limit. Its three-node curve model explained a **€419 gain**, while moves between those nodes cost **€60,632**. In the demo, switch from **8Y proxy only** to **10Y capped at 20% of NAV** under the same 125% gross hedge budget. As-of expected shortfall falls from **€59,103** to **€25,656**. Reveal the next-session P&L to check what happened on the observed curve.
+
+[![Risk review with a dated loss breach, observed and fitted curve moves, and a hedge comparison.](examples/risk_review_preview.png)](examples/risk_review.html)
+
+The optimizer gets a harder test on the first observed session of each month. Across those 72 dates and at the same 125% cap, the optimized **8Y proxy-only** policy had slightly worse realized tail loss than the simple capped blend (€43.4k versus €42.4k). Allowing limited 10Y exposure brought that to €17.1k. At 97.5% coverage the realized tail average uses the equivalent of just 1.8 observations, so this is a stress comparison across a small calendar sample. [Hedge repair report](examples/hedge_repair.md) · [Monthly audit CSV](examples/monthly_repair_replay.csv)
+
 ## Hedge effectiveness over 1,534 sessions
 
 A walk-forward study from January 2020 through December 2025 revalues the same €100 million constant-maturity barbell under four hedge policies. Each policy is sized at the current ECB curve snapshot and marked against the next observed curve.
@@ -43,7 +53,7 @@ Two fictional €100 million euro bond portfolios start with the same **€47,86
 
 ## Run it
 
-The report and tests run offline on Python 3.10+ using the standard library. Run from the repository root.
+The curve experiment and walk-forward backtest run offline on Python 3.10+ using the standard library. Run from the repository root.
 
 ```bash
 python3 -m curve_risk.experiment --output build
@@ -51,10 +61,18 @@ python3 -m curve_risk.backtest --output build
 python3 -m unittest discover -s tests -v
 ```
 
-The experiment writes `risk_report.md` and `scenario_pnl.csv`. The backtest writes `hedge_backtest.md` and a daily audit CSV with as-of dates, realized dates, gross exposure, turnover, P&L attribution, VaR and expected shortfall. To regenerate both figures with Matplotlib in a virtual environment, run:
+The experiment writes `risk_report.md` and `scenario_pnl.csv`. The backtest writes `hedge_backtest.md` and a daily audit CSV with as-of dates, realized dates, gross exposure, turnover, P&L attribution, VaR and expected shortfall. To regenerate the interactive review and run the optimizer tests, install SciPy in a virtual environment:
 
 ```bash
 python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-review.txt
+.venv/bin/python -m curve_risk.review --output build
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+The two study charts can also be regenerated with Matplotlib.
+
+```bash
 .venv/bin/python -m pip install matplotlib
 .venv/bin/python -m curve_risk.chart --output build/curve_risk.png
 .venv/bin/python -m curve_risk.backtest_chart --output build/hedge_backtest.png
@@ -77,6 +95,13 @@ The experiment assumes fictional annual-pay, default-free bonds valued on a coup
 4. **Score on the next observed curve.** Keep positions and cash-flow times fixed over each mark. Record loss exceptions, breach streaks, peak 20-session counts and mean quantile loss. Split each realized P&L into linear three-node risk, nonlinear P&L on the interpolated shock, and the contribution from the observed shape between those nodes.
 
 The study models daily constant-maturity exposure resets and single-session marks. Gross hedge value measures balance-sheet usage by notional market value as a share of NAV. It gives no estimate of required margin, financing cost, execution feasibility or real fund returns. The results depend on the hedge instruments, the three key nodes, and the ECB curve history in this sample.
+
+## Hedge repair method
+
+- **Diagnose the breach.** Full-revalue the incumbent on the complete next-session curve and again on the three-node interpolation. Their P&L difference quantifies what the three reported buckets miss. The stale snapshot drill checks the as-of date before calculating risk or planning trades.
+- **Plan from the as-of snapshot.** Reprice the current book and each candidate hedge under the previous 250 observed curve changes. Minimize empirical 97.5% expected shortfall, subject to zero parallel DV01 and a hard gross cap. Use a signed market value for each hedge and a standard expected-shortfall linear program with a common loss threshold and a nonnegative excess loss per scenario. The limited 10Y case caps that leg at 20% of NAV. [Rockafellar and Uryasev, *Optimization of Conditional Value-at-Risk*](https://sites.math.washington.edu/~rtr/papers/rtr179-CVaR1.pdf)
+- **Score on the next observed curve.** The three incident dates illustrate already-observed losses. The separate calendar sample selects the first observed session of each month by date alone. Each plan uses only earlier observations, and the monthly sample measures one next-session mark per month.
+- **Interpret instrument availability.** The fictional 10Y hedge and 10Y holding have the same terminal date and residual coupon differences. Unrestricted access is an idealized illustration of cash-flow matching. The proxy-only and size-limited comparisons expose the role of instrument availability. P&L excludes execution, financing and carry.
 
 ## Data
 

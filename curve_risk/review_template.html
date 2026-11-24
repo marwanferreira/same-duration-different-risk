@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Euro Bond Risk Review</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f5f0;
+  --paper: #fffef9;
+  --ink: #172b2e;
+  --muted: #52646a;
+  --line: #dbe0d8;
+  --teal: #0c665a;
+  --red: #a1402b;
+  --gold: #634d12;
+  font-family: "Aptos", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1160px; margin: auto; padding: 50px 28px 36px; }
+header { display: flex; align-items: end; gap: 22px; justify-content: space-between; margin-bottom: 22px; }
+h1, h2, p { margin: 0; }
+h1 { font-family: Georgia, serif; font-weight: 500; letter-spacing: -.05em; font-size: clamp(2.25rem, 6vw, 4.1rem); line-height: 1; }
+h2 { font-size: 1.13rem; letter-spacing: -.025em; }
+header p { margin-top: 11px; color: var(--muted); }
+label { font-size: .79rem; font-weight: 700; display: block; margin-bottom: 5px; }
+select, button {
+  min-height: 42px; max-width: 100%; font: inherit; font-size: .91rem;
+  background: var(--paper); border: 1px solid #a9b8b3; border-radius: 7px; color: var(--ink);
+}
+select { padding: 8px 10px; width: 100%; }
+select:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #46867b; outline-offset: 3px; }
+button { padding: 8px 12px; cursor: pointer; }
+button[aria-expanded="true"] { color: var(--teal); border-color: var(--teal); }
+section { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 19px; }
+#status { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 13px; }
+#status[data-kind="breach"] { background: #fff1eb; border-color: #ebcec4; }
+#status[data-kind="withheld"] { background: #fff2cf; border-color: #e5cf99; }
+#status-label { color: var(--red); font-weight: 750; }
+#status[data-kind="withheld"] #status-label { color: var(--gold); }
+#status[data-kind="within_limit"] #status-label { color: var(--teal); }
+#status-detail, .quiet { color: var(--muted); font-size: .87rem; line-height: 1.38; }
+.metrics, .lab-grid, .selectors, .plan-metrics { display: grid; gap: 12px; }
+.metrics { grid-template-columns: repeat(4, 1fr); margin-bottom: 13px; }
+.metric { min-width: 0; }
+.metric strong { display: block; font-size: clamp(1.08rem, 2.55vw, 1.64rem); letter-spacing: -.035em; margin-top: 4px; }
+.loss { color: var(--red); }
+.gain { color: var(--teal); }
+.lab-grid { grid-template-columns: 1.08fr 1fr; }
+.lab-grid section { min-width: 0; }
+.indented { margin-top: 8px; }
+canvas { display: block; width: 100%; height: 235px; margin-top: 8px; }
+.legend { display: flex; gap: 13px; flex-wrap: wrap; font-size: .76rem; margin-top: 5px; color: var(--muted); }
+.legend span::before { display: inline-block; vertical-align: middle; content: ""; width: 16px; border-top: 3px solid var(--teal); margin-right: 6px; }
+.legend span + span::before { border-top: 2px dashed #a1402b; }
+.selectors { grid-template-columns: 1fr 103px; margin-top: 12px; }
+.plan-metrics { grid-template-columns: 1fr 1fr; margin: 14px 0; }
+.plan-metrics div { border-left: 2px solid var(--line); padding-left: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: .82rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-size: .75rem; color: var(--muted); }
+table tr:last-child td { border-bottom: 0; }
+details { margin-top: 12px; }
+summary { cursor: pointer; font-weight: 650; font-size: .83rem; color: var(--teal); }
+#realized { margin: 9px 0 0; font-size: .85rem; }
+#reveal { margin-top: 12px; }
+#comparison { margin-top: 14px; }
+.scroll { overflow: auto; }
+footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
+[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  main { padding: 30px 14px 24px; }
+  header { display: block; }
+  header > div + div { margin-top: 16px; }
+  .metrics { grid-template-columns: repeat(2, 1fr); }
+  .lab-grid { grid-template-columns: 1fr; }
+  #status { align-items: start; flex-direction: column; gap: 4px; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>Euro Bond Risk Review</h1>
+    <p>Investigate the loss and compare repairs for a €100m bond fund.</p>
+  </div>
+  <div><label for="case">Review session</label><select id="case"></select></div>
+</header>
+<noscript><p>Enable JavaScript to select cases and compare hedge plans.</p></noscript>
+<section id="status" role="status" aria-live="polite">
+  <span id="status-label"></span><span id="status-detail"></span>
+</section>
+<div id="analysis">
+  <div class="metrics">
+    <section class="metric"><span class="quiet">Incumbent P&amp;L</span><strong id="actual"></strong></section>
+    <section class="metric"><span class="quiet">Three-node P&amp;L</span><strong id="interpolated"></strong></section>
+    <section class="metric"><span class="quiet">P&amp;L between nodes</span><strong id="residual"></strong></section>
+    <section class="metric"><span class="quiet">Escalation loss limit</span><strong id="limit"></strong></section>
+  </div>
+  <div class="lab-grid">
+    <section>
+      <h2>Where the curve moved</h2>
+      <p class="quiet indented">The fitted move connects 2Y, 5Y and 10Y. The gaps show what those three buckets miss.</p>
+      <canvas id="curve" role="img" aria-label="Observed and three-node fitted curve shifts in basis points"></canvas>
+      <div class="legend"><span>Observed shift</span><span>Three-node fit</span></div>
+      <details><summary>Show tenor data</summary><div class="scroll">
+        <table><thead><tr><th scope="col">Tenor</th><th scope="col">Observed (bp)</th><th scope="col">Fitted (bp)</th></tr></thead><tbody id="tenors"></tbody></table>
+      </div></details>
+    </section>
+    <section>
+      <h2>Compare a hedge repair</h2>
+      <p class="quiet indented">The optimizer used the previous 250 curve moves. Each plan targets zero parallel DV01.</p>
+      <div class="selectors">
+        <div><label for="menu">Hedge instruments</label><select id="menu"></select></div>
+        <div><label for="cap">Gross cap</label><select id="cap"></select></div>
+      </div>
+      <div class="plan-metrics">
+        <div class="metric"><span class="quiet">Estimated 97.5% ES</span><strong id="es"></strong><small class="quiet" id="incumbent-es"></small></div>
+        <div class="metric"><span class="quiet">Gross hedge / NAV</span><strong id="gross"></strong><small class="quiet">Absolute hedge market value</small></div>
+      </div>
+      <table><thead><tr><th scope="col">Hedge bond</th><th scope="col">Trade vs incumbent</th></tr></thead><tbody id="trades"></tbody></table>
+      <button id="reveal" type="button" aria-controls="realized" aria-expanded="false">Reveal replay P&amp;L</button>
+      <p id="realized" role="status" hidden></p>
+    </section>
+  </div>
+</div>
+<section id="comparison">
+  <h2>Does the repair hold up outside the case?</h2>
+  <p class="quiet indented">First observed session of each month, 2020–2025. All plans use a 125% gross cap. A few sessions can dominate the tail average.</p>
+  <div class="scroll">
+    <table><thead><tr><th scope="col">Policy</th><th scope="col">Sessions</th><th scope="col">Mean gross / NAV</th><th scope="col">Worst loss</th><th scope="col">Realized 97.5% ES</th></tr></thead><tbody id="monthly"></tbody></table>
+  </div>
+</section>
+<footer>Source: ECB statistics. Fictional holdings and limits. Instantaneous curve repricing excludes carry, funding and trading costs.</footer>
+</main>
+<script type="application/json" id="review-data">__REVIEW_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("review-data").textContent);
+const el = id => document.getElementById(id);
+const currency = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const euro = value => currency.format(Math.round(value));
+const percent = value => (100 * value).toFixed(1) + "%";
+const day = value => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+
+function options(select, entries) {
+  select.replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
+}
+function writeRow(table, values) {
+  const row = table.insertRow();
+  values.forEach(value => { row.insertCell().textContent = value; });
+}
+function pnl(id, value) {
+  const target = el(id);
+  target.textContent = euro(value);
+  target.className = value < 0 ? "loss" : value > 0 ? "gain" : "";
+}
+function drawCurve(observed, fitted) {
+  const canvas = el("curve");
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!width || !height) return;
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  const left = 37, right = width - 16, top = 15, bottom = height - 28;
+  const low = Math.min(0, ...observed, ...fitted), high = Math.max(0, ...observed, ...fitted);
+  const step = Math.max(1, Math.ceil((high - low) / 4));
+  const floor = Math.floor(low / step) * step, ceil = Math.max(floor + step, Math.ceil(high / step) * step);
+  const x = i => left + (right - left) * i / 9;
+  const y = value => bottom - (bottom - top) * (value - floor) / (ceil - floor);
+  ctx.font = "11px system-ui";
+  ctx.fillStyle = "#52646a";
+  for (let value = floor; value <= ceil; value += step) {
+    ctx.strokeStyle = value === 0 ? "#8fa19a" : "#dbe0d8";
+    ctx.beginPath();
+    ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value)); ctx.stroke();
+    ctx.textAlign = "right";
+    ctx.fillText(value.toString(), left - 6, y(value) + 4);
+  }
+  ctx.textAlign = "center";
+  [0, 1, 4, 7, 9].forEach(i => ctx.fillText((i + 1) + "Y", x(i), bottom + 18));
+  ctx.textAlign = "left";
+  ctx.fillText("bp", 3, 11);
+  [[fitted, "#a1402b", [5, 4]], [observed, "#0c665a", []]].forEach(([values, color, dash]) => {
+    ctx.strokeStyle = color;
+    ctx.setLineDash(dash);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    values.forEach((value, i) => i ? ctx.lineTo(x(i), y(value)) : ctx.moveTo(x(i), y(value)));
+    ctx.stroke();
+    if (!dash.length) {
+      ctx.fillStyle = color;
+      values.forEach((value, i) => {
+        ctx.beginPath(); ctx.arc(x(i), y(value), 2.6, 0, 2 * Math.PI); ctx.fill();
+      });
+    }
+  });
+}
+function currentCase() { return data.cases[Number(el("case").value)]; }
+function currentPlan() { return currentCase().alternatives[el("menu").value][Number(el("cap").value)]; }
+function setReveal(shown) {
+  el("reveal").textContent = shown ? "Hide replay P&L" : "Reveal replay P&L";
+  el("reveal").setAttribute("aria-expanded", String(shown));
+  el("realized").hidden = !shown;
+  if (shown) el("realized").textContent =
+    "This hedge would have marked " + euro(currentPlan().next_pnl) +
+    " on " + day(currentCase().realized_on) + ", before trading and financing costs.";
+}
+function renderPlan() {
+  const item = currentCase();
+  if (item.status === "withheld") return;
+  const plan = currentPlan();
+  el("es").textContent = euro(plan.es);
+  el("incumbent-es").textContent = "Incumbent " + euro(item.incumbent_es) + " at " + percent(item.incumbent_gross) + " gross";
+  el("gross").textContent = percent(plan.gross);
+  el("trades").replaceChildren();
+  plan.trades.forEach(trade => {
+    const action = Math.abs(trade.change) < 0.5 ? "No trade" : (trade.change > 0 ? "Buy " : "Sell ") + euro(Math.abs(trade.change));
+    writeRow(el("trades"), [trade.tenor + "Y", action]);
+  });
+  setReveal(false);
+}
+function renderCase() {
+  const item = currentCase();
+  el("status").dataset.kind = item.status;
+  el("status-label").textContent = item.status === "withheld" ? "Risk result withheld" :
+    item.status === "breach" ? "Loss limit breached" : "Within loss limit";
+  el("status-detail").textContent = item.status === "withheld" ?
+    "Received " + day(item.snapshot_date) + ". Expected " + day(item.as_of) + ". Re-run with the correct curve snapshot." :
+    item.incumbent + " · as of " + day(item.as_of) + " · marked " + day(item.realized_on);
+  el("analysis").hidden = item.status === "withheld";
+  if (item.status === "withheld") return;
+  pnl("actual", item.incumbent_pnl);
+  pnl("interpolated", item.incumbent_fit_pnl);
+  pnl("residual", item.incumbent_pnl - item.incumbent_fit_pnl);
+  el("limit").textContent = euro(item.loss_limit);
+  el("tenors").replaceChildren();
+  item.observed.forEach((value, i) => writeRow(el("tenors"), [i + 1 + "Y", value.toFixed(2), item.fitted[i].toFixed(2)]));
+  drawCurve(item.observed, item.fitted);
+  renderPlan();
+}
+options(el("case"), data.cases.map((item, i) => [i, item.status === "withheld" ? item.title : day(item.realized_on) + " · " + item.title]));
+options(el("menu"), Object.entries(data.menus));
+options(el("cap"), data.cases[0].alternatives.proxy.map((plan, i) => [i, Math.round(100 * plan.cap) + "%"]));
+el("cap").value = "1";
+data.monthly.rows.forEach(item => writeRow(el("monthly"), [
+  item.strategy, item.sessions, percent(item.average_gross), euro(item.worst_loss), euro(item.tail_loss),
+]));
+el("case").addEventListener("change", renderCase);
+el("menu").addEventListener("change", renderPlan);
+el("cap").addEventListener("change", renderPlan);
+el("reveal").addEventListener("click", () => setReveal(el("realized").hidden));
+new ResizeObserver(() => {
+  const item = currentCase();
+  if (item.status !== "withheld") drawCurve(item.observed, item.fitted);
+}).observe(el("curve"));
+renderCase();
+</script>
+</body>
+</html>
