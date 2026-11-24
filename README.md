@@ -1,8 +1,8 @@
 # Same Duration, Different Risk
 
-**A fixed-income risk lab that reconstructs a hedge failure, tests the repair, and checks whether it holds up on the next yield curve.**
+**A fixed-income risk lab for curve shape, sovereign basis, and out-of-sample hedge validation.**
 
-[Interactive demo](docs/index.html) · [Daily validation](docs/reports/hedge-validation.md) · [Methods](docs/methodology.md) · [Reproduce](#reproduce)
+[Curve shape lab](docs/index.html) · [Sovereign basis lab](docs/basis.html) · [Daily validation](docs/reports/hedge-validation.md) · [Methods](docs/methodology.md) · [Reproduce](#reproduce)
 
 ## One curve move, one hedge problem
 
@@ -22,6 +22,16 @@ Each policy was sized from the **previous 250 observed curve changes** and teste
 - **Limited access to the 10Y bond cut tail losses by about half.** Realized expected shortfall fell to €20.3k in 2020–2025 and €10.9k in 2026, versus €45.1k and €23.6k for the capped blend. The 2026 estimate rests on roughly six tail observations.
 - **Unrestricted access is a cash-flow matching benchmark.** The simulated 10Y hedge shares the holding's maturity, so this result shows the effect of a close cash-flow match under the study's pricing assumptions.
 
+## A second risk factor changes the result
+
+On **2 October 2026**, the simulated sovereign barbell had near-zero benchmark DV01 after hedging. The unhedged book gained **€288,969**, while the hedged book lost **€309,290**. A full-revaluation attribution splits that into **€841 from the benchmark move** and **€308,449 from the change in the gap between the ECB all-ratings and AAA curves**.
+
+Open the [Sovereign Basis Lab](docs/basis.html) in a browser. Turn the AAA hedge on and off, then select **Custom stress** and move the benchmark and basis separately. The review also replays the March 2020 and December 2022 widenings. [Browser preview](docs/assets/basis-review.png) · [P&L and VaR report](docs/reports/sovereign-basis.md)
+
+![ECB 2Y and 10Y sovereign basis history and observed VaR exception rates across the two validation periods.](docs/assets/sovereign-basis.png)
+
+In **1,534 next-session forecasts** during 2020–2025, the benchmark-only model recorded **712** VaR exceptions. The joint model recorded **41**, close to the nominal **38.4**. In 2026, the joint model still recorded **12** exceptions against **5.7** expected. The basis is an aggregate curve proxy that can reflect issuer mix, liquidity and credit effects. [Two-curve method](docs/methodology.md#sovereign-basis-experiment)
+
 ## Behind the demo
 
 | Study | What it shows |
@@ -29,6 +39,7 @@ Each policy was sized from the **previous 250 observed curve changes** and teste
 | [Controlled curve twist](docs/reports/controlled-experiment.md) | Two €100m portfolios share parallel DV01 and take the same 5Y hedge. The steepener leaves the bullet down €37k and the barbell down €2.01m. [Plot](docs/assets/curve-twist.png) |
 | [VaR backtest](docs/reports/var-backtest.md) | Historical and Gaussian EWMA VaR are scored on the same future marks. On the full key-rate hedge in 2022, they recorded 22 and 9 exceptions respectively, against 6.4 expected. [Plot](docs/assets/var-backtest.png) |
 | [Hedge repair validation](docs/reports/hedge-validation.md) | Expected-shortfall optimization under parallel DV01 and gross exposure constraints, with paired block-bootstrap intervals. |
+| [Sovereign basis](docs/reports/sovereign-basis.md) | Two-curve repricing, order-independent P&L attribution, and forecast validation against the same future hedged P&L. |
 
 ## Reproduce
 
@@ -42,13 +53,13 @@ python -m curve_risk --plots
 python -m unittest discover -s tests -v
 ```
 
-The build writes the demo, reports, plots, and dated CSV audit trails to `build/`. After dependency installation, the build runs offline on the bundled ECB data.
+The build writes both offline labs, reports, plots, and dated CSV audit trails to `build/`. After dependency installation, the build runs offline on the bundled ECB data.
 
 | Path | Contents |
 |---|---|
 | `curve_risk/` | Pricing, risk attribution, constrained hedge optimization, and report generation |
-| `curve_risk/data/` | Original ECB spot-curve extracts with published values and metadata |
-| `docs/` | Browser demo, figures, methods, and reference reports |
+| `curve_risk/data/` | Original ECB AAA and all-ratings spot-curve extracts with published metadata |
+| `docs/` | Browser labs, figures, methods, and reference reports |
 | `tests/` | Pricing, forecast timing, optimizer constraints, and replay checks |
 
-Holdings, hedge availability and limits are illustrative. The study revalues fixed cash flows on observed curves and excludes carry, financing, trading costs, and credit spreads. [Methodology, limitations and data provenance](docs/methodology.md)
+Holdings, hedge availability and limits are illustrative. The study revalues fixed cash flows on observed curves and excludes carry, financing, trading costs, and issuer-level spread modeling. [Methodology, limitations and data provenance](docs/methodology.md)

@@ -4,6 +4,8 @@ import argparse
 from pathlib import Path
 
 from .backtest import calendar_sessions, evaluate, write_backtest
+from .basis import load_basis
+from .basis_review import write_basis_review
 from .experiment import run_experiment, write_report
 from .market_data import HISTORY, RECENT_CURVES, load_curves
 from .review import write_review
@@ -17,7 +19,8 @@ def main() -> None:
     args = parser.parse_args()
 
     historical = load_curves(HISTORY)
-    sessions = calendar_sessions(historical | load_curves(RECENT_CURVES))
+    history = historical | load_curves(RECENT_CURVES)
+    sessions = calendar_sessions(history)
     marks = replay(sessions)
     panels = summarize(marks)
     experiment = run_experiment()
@@ -26,15 +29,18 @@ def main() -> None:
     write_backtest(var_results, args.output)
     write_replay(marks, panels, args.output)
     write_review(sessions, panels, args.output)
+    basis = write_basis_review(load_basis(history), args.output)
 
     if args.plots:
         from .backtest_chart import render as plot_var
+        from .basis_chart import render as plot_basis
         from .chart import render as plot_experiment
         from .validation_chart import render as plot_validation
 
         plot_experiment(args.output / "curve-twist.png", experiment)
         plot_var(args.output / "var-backtest.png", var_results)
         plot_validation(panels, args.output / "hedge-validation.png")
+        plot_basis(basis, args.output / "sovereign-basis.png")
 
     print(f"Wrote the risk lab to {args.output.resolve()}")
 

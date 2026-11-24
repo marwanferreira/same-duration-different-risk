@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sovereign Basis Lab</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #eff3f2;
+  --paper: #fffffc;
+  --ink: #173039;
+  --muted: #4d6469;
+  --rule: #d7e2de;
+  --teal: #116856;
+  --blue: #176d92;
+  --red: #9e3e29;
+  font-family: "Aptos", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1160px; margin: auto; padding: 46px 28px 27px; }
+header { display: flex; align-items: end; justify-content: space-between; gap: 15px; }
+header { margin-bottom: 18px; }
+h1, h2, p, figure { margin: 0; }
+h1 { font: 500 clamp(2.5rem, 6vw, 4.4rem)/1 Georgia, serif; letter-spacing: -.055em; }
+h2 { font-size: 1.14rem; letter-spacing: -.025em; }
+p, figcaption { font-size: .88rem; color: var(--muted); line-height: 1.45; }
+h1 + p, h2 + p { margin-top: 8px; }
+label { display: block; font-size: .82rem; font-weight: 660; margin-bottom: 5px; }
+select, button {
+  font: inherit; color: var(--ink); background: var(--paper); padding: 8px 11px;
+  min-height: 42px; border: 1px solid #a9b9b4; border-radius: 7px; font-size: .85rem;
+}
+select { max-width: 100%; }
+button { cursor: pointer; }
+button[aria-pressed="true"] { background: var(--teal); color: white; border-color: var(--teal); }
+:focus-visible { outline: 3px solid #3e8674; outline-offset: 3px; }
+a { color: var(--teal); }
+section {
+  padding: 17px; border: 1px solid var(--rule); border-radius: 12px;
+  background: var(--paper); min-width: 0;
+}
+.metrics, .panels { display: grid; gap: 12px; margin-bottom: 12px; }
+.metrics { grid-template-columns: repeat(4, 1fr); }
+.panels { grid-template-columns: 1fr 1.05fr; }
+.metric span, .quiet { color: var(--muted); font-size: .78rem; }
+.metric strong { display: block; margin: 3px 0; font-size: clamp(1.14rem, 2.3vw, 1.65rem); letter-spacing: -.035em; }
+.loss { color: var(--red); }
+.gain { color: var(--teal); }
+#period { color: var(--muted); font-size: .78rem; margin-bottom: 8px; }
+canvas { display: block; width: 100%; height: 172px; }
+figcaption { font-size: .75rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0; }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; background: var(--blue); vertical-align: middle; margin-right: 6px; }
+.legend span + span::before { background: none; height: 0; border-top: 2px dashed var(--teal); }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; }
+input[type="range"] { width: 100%; accent-color: var(--teal); }
+input[type="checkbox"] { accent-color: var(--teal); }
+.hedge-toggle { display: flex; align-items: center; gap: 6px; margin: 7px 0 12px; }
+output { font-variant-numeric: tabular-nums; color: var(--teal); }
+table { border-collapse: collapse; width: 100%; font-size: .82rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px; border-bottom: 1px solid var(--rule); text-align: right; }
+th:first-child, th:nth-child(2), td:first-child, td:nth-child(2) { text-align: left; }
+th { color: var(--muted); font-size: .76rem; }
+tr:last-child td { border-bottom: 0; }
+#validation p { margin-bottom: 8px; }
+.scroll { overflow-x: auto; }
+footer { margin-top: 13px; font-size: .76rem; color: var(--muted); }
+[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  main { padding: 28px 14px 22px; }
+  header { display: block; }
+  header > div + div { margin-top: 12px; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panels { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Sovereign Basis Lab</h1><p>What a benchmark-rate hedge leaves exposed in a €100m euro bond fund.</p></div>
+  <div><label for="case">Historical case</label><select id="case"></select></div>
+</header>
+<noscript><p>Enable JavaScript to select cases and run custom stresses.</p></noscript>
+<p id="period"></p>
+<div class="metrics" aria-live="polite" aria-label="Scenario profit and loss">
+  <section class="metric"><span>Portfolio P&amp;L</span><strong id="total"></strong><span id="scenario-label"></span></section>
+  <section class="metric"><span>Benchmark P&amp;L</span><strong id="benchmark"></strong><span id="benchmark-dv01"></span></section>
+  <section class="metric"><span>Basis P&amp;L</span><strong id="basis"></strong><span id="basis-dv01"></span></section>
+  <section class="metric"><span>Hedged 97.5% VaR</span><strong id="joint-var"></strong><span id="rate-var"></span></section>
+</div>
+<div class="panels">
+  <section>
+    <h2>Benchmark and basis shocks (bp)</h2>
+    <p>Basis is the all-ratings ECB spot curve minus the AAA curve.</p>
+    <figure>
+      <canvas id="shock-plot" role="img" aria-label="Benchmark and basis shocks at annual maturities in basis points"></canvas>
+      <figcaption class="legend"><span>Benchmark shift</span><span>Basis shift</span></figcaption>
+    </figure>
+    <details><summary class="quiet">Show shock values</summary><div class="scroll">
+      <table><thead><tr><th scope="col">Tenor</th><th scope="col">Benchmark (bp)</th><th scope="col">Basis (bp)</th></tr></thead><tbody id="shock-table"></tbody></table>
+    </div></details>
+  </section>
+  <section>
+    <h2>What if the curves move?</h2>
+    <p>Replay the observed changes or shock the benchmark and basis separately.</p>
+    <div class="controls" aria-label="Scenario mode">
+      <button id="observed" type="button" aria-pressed="true">Observed replay</button>
+      <button id="custom" type="button" aria-pressed="false">Custom stress</button>
+    </div>
+    <div class="sliders" id="sliders" hidden>
+      <div><label for="rates">Benchmark <output id="rates-label" for="rates"></output></label><input type="range" id="rates" min="-100" max="100" value="0"></div>
+      <div><label for="spread">Basis <output id="spread-label" for="spread"></output></label><input type="range" id="spread" min="-75" max="75" value="25"></div>
+    </div>
+    <label class="hedge-toggle"><input type="checkbox" id="hedge" checked> Apply the AAA key-rate hedge</label>
+    <p id="impact" aria-live="polite"></p>
+  </section>
+</div>
+<section id="validation">
+  <h2>Did the model see the loss coming?</h2>
+  <p>Both 97.5% VaR forecasts use 250 prior changes and are scored against the same next-session hedged P&amp;L.</p>
+  <div class="scroll">
+    <table><thead><tr><th scope="col">Period</th><th scope="col">VaR model</th><th scope="col">Sessions</th><th scope="col">Exceptions</th><th scope="col">Expected</th><th scope="col">Quantile loss</th></tr></thead><tbody id="validation-table"></tbody></table>
+  </div>
+</section>
+<footer>Source: ECB statistics. Hypothetical holdings, instantaneous marks, and no financing or trading costs.</footer>
+</main>
+<script type="application/json" id="basis-data">__BASIS_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("basis-data").textContent);
+const el = id => document.getElementById(id);
+const currency = new Intl.NumberFormat("en-IE", {style: "currency", currency: "EUR", maximumFractionDigits: 0});
+const dateFormat = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
+const euro = value => currency.format(Math.round(value) || 0);
+const date = iso => dateFormat.format(new Date(iso));
+const bp = n => (n > 0 ? "+" : "") + n + " bp";
+let custom = false;
+
+function row(target, values) {
+  const line = target.insertRow();
+  values.forEach(value => { line.insertCell().textContent = value; });
+}
+function presentValueChange(pvs, shifts) {
+  return pvs.reduce((total, pv, i) => total + pv * Math.expm1(-(i + 1) * shifts[i] / 10000), 0);
+}
+function scenario(item, rateShift, basisShift, hedged) {
+  const hedge = hedged ? presentValueChange(item.hedge_pvs, rateShift) : 0;
+  const ratesOnly = presentValueChange(item.book_pvs, rateShift) + hedge;
+  const basisOnly = presentValueChange(item.book_pvs, basisShift);
+  const combined = rateShift.map((rate, i) => rate + basisShift[i]);
+  const total = presentValueChange(item.book_pvs, combined) + hedge;
+  const benchmark = (ratesOnly + total - basisOnly) / 2;
+  return { total, benchmark, basis: total - benchmark };
+}
+function showMoney(id, value) {
+  el(id).textContent = euro(value);
+  el(id).className = value < 0 ? "loss" : value > 0 ? "gain" : "";
+}
+function drawShocks(rates, basis) {
+  const canvas = el("shock-plot");
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = w * scale;
+  canvas.height = h * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  const left = 33, right = w - 13, top = 14, bottom = h - 22;
+  const step = Math.max(1, Math.ceil((Math.max(0, ...rates, ...basis) - Math.min(0, ...rates, ...basis)) / 4));
+  const lo = Math.floor(Math.min(0, ...rates, ...basis) / step) * step;
+  const hi = Math.max(lo + step, Math.ceil(Math.max(0, ...rates, ...basis) / step) * step);
+  const x = i => left + (right - left) * i / 9;
+  const y = n => bottom - (bottom - top) * (n - lo) / (hi - lo);
+  ctx.font = "10px system-ui";
+  ctx.fillStyle = "#4d6469";
+  ctx.textAlign = "right";
+  for (let tick = lo; tick <= hi; tick += step) {
+    ctx.strokeStyle = tick ? "#d7e2de" : "#8fa29e";
+    ctx.beginPath();
+    ctx.moveTo(left, y(tick)); ctx.lineTo(right, y(tick)); ctx.stroke();
+    ctx.fillText(tick.toString(), left - 5, y(tick) + 3);
+  }
+  ctx.textAlign = "center";
+  [0, 1, 4, 7, 9].forEach(i => ctx.fillText((i + 1) + "Y", x(i), h - 6));
+  [[rates, "#176d92"], [basis, "#116856"]].forEach(([values, color], series) => {
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.setLineDash(series === 1 ? [4, 3] : []);
+    ctx.beginPath();
+    values.forEach((value, i) => i ? ctx.lineTo(x(i), y(value)) : ctx.moveTo(x(i), y(value)));
+    ctx.stroke();
+  });
+}
+function selected() { return data.cases[Number(el("case").value)]; }
+function render() {
+  const item = selected();
+  const hedge = el("hedge").checked;
+  const rate = Number(el("rates").value), spread = Number(el("spread").value);
+  const rateShift = custom ? item.benchmark_shift.map(() => rate) : item.benchmark_shift;
+  const basisShift = custom ? item.basis_shift.map(() => spread) : item.basis_shift;
+  const result = scenario(item, rateShift, basisShift, hedge);
+  el("period").textContent = "As of " + date(item.as_of) + " · observed mark " + date(item.realized_on);
+  showMoney("total", result.total);
+  showMoney("benchmark", result.benchmark);
+  showMoney("basis", result.basis);
+  el("scenario-label").textContent = custom ? "Parallel stress" : "Observed next-session replay";
+  el("benchmark-dv01").textContent = euro(hedge ? item.benchmark_dv01 : item.basis_dv01) + " per bp";
+  el("basis-dv01").textContent = euro(item.basis_dv01) + " per bp";
+  el("joint-var").textContent = euro(item.joint_var) + " joint";
+  el("rate-var").textContent = "Hedged benchmark-only VaR " + euro(item.rate_var);
+  el("rates-label").textContent = bp(rate);
+  el("spread-label").textContent = bp(spread);
+  const grossPnl = scenario(item, rateShift, basisShift, false).total;
+  const hedgedPnl = scenario(item, rateShift, basisShift, true).total;
+  el("impact").textContent = "Under this curve move, P&L is " + euro(grossPnl) + " before the hedge and " +
+    euro(hedgedPnl) + " with the hedge. The AAA positions respond to the benchmark curve. The portfolio retains basis exposure.";
+  el("shock-table").replaceChildren();
+  rateShift.forEach((r, i) => row(el("shock-table"), [i + 1 + "Y", r.toFixed(2), basisShift[i].toFixed(2)]));
+  drawShocks(rateShift, basisShift);
+}
+function setMode(mode) {
+  custom = mode;
+  el("observed").setAttribute("aria-pressed", String(!custom));
+  el("custom").setAttribute("aria-pressed", String(custom));
+  el("sliders").hidden = !custom;
+  render();
+}
+el("case").replaceChildren(...data.cases.map((item, i) => new Option(item.title, i)));
+data.validation.forEach(item => row(el("validation-table"), [
+  item.period, item.model, item.sessions.toLocaleString("en-GB"), item.exceptions, item.expected.toFixed(1), euro(item.score),
+]));
+el("observed").addEventListener("click", () => setMode(false));
+el("custom").addEventListener("click", () => setMode(true));
+el("case").addEventListener("change", render);
+el("hedge").addEventListener("change", render);
+["rates", "spread"].forEach(id => el(id).addEventListener("input", render));
+new ResizeObserver(render).observe(el("shock-plot"));
+render();
+</script>
+</body>
+</html>

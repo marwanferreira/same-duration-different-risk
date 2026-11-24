@@ -20,4 +20,4 @@ curve-risk = "curve_risk.__main__:main"
 packages = ["curve_risk"]
 
 [tool.setuptools.package-data]
-curve_risk = ["data/*.csv.gz", "review_template.html"]
+curve_risk = ["data/*.csv.gz", "*_template.html"]

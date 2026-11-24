@@ -1,6 +1,6 @@
 # Methods and data
 
-[Project overview](../README.md) · [Interactive review](index.html) · [Daily validation](reports/hedge-validation.md)
+[Project overview](../README.md) · [Curve shape lab](index.html) · [Sovereign basis lab](basis.html) · [Daily validation](reports/hedge-validation.md)
 
 ## Pricing and P&L attribution
 
@@ -40,6 +40,16 @@ The validation scores every eligible next-session mark in 2020–2025 and Januar
 
 Historical VaR uses the empirical 97.5% quantile from the same full-revaluation scenario losses. The Gaussian EWMA model uses normalized weights with 0.94 decay and a zero-mean normal approximation. Both forecast the next observed session. Evaluation records exception counts, consecutive runs, the peak count in 20 sessions, and mean quantile loss. The illustrative €50,000 escalation limit in the demo is a separate control. A date mismatch in the stale-input drill withholds the case results. [VaR backtest](reports/var-backtest.md)
 
+## Sovereign basis experiment
+
+This experiment prices a separate €100m barbell on the ECB **all-ratings** euro-area sovereign curve. It hedges three benchmark key rates with 2Y, 5Y and 10Y bonds priced on the **AAA** curve. Even with the hedge, the holdings are exposed to the difference between the two curves. Define the all-ratings yield as `R + S`, where `R` is the AAA spot rate and `S` is the observed all-ratings-minus-AAA basis at the same tenor.
+
+For each fixed book and hedge, value the portfolio in four states. The two factors are the benchmark curve and the basis. Reprice with both unchanged, with each factor changed on its own, and with both changed together. Average each factor's marginal P&L across the two possible orders. This two-factor Shapley attribution splits the nonlinear interaction evenly and reconciles to full revaluation. Positive DV01 is expressed as euro loss per basis point of a small upward move.
+
+Both historical VaR models use the same as-of holdings, the same previous 250 dates, and the same next-session hedged P&L for scoring. Benchmark-only VaR holds the basis fixed. Joint VaR replays benchmark and basis shocks from the same historical dates, preserving dependence between them. The difference in forecast performance measures the impact of this omitted factor in the simulated book. [Sovereign basis results](reports/sovereign-basis.md)
+
+The ECB all-ratings curve includes AAA issuers. Its difference from the AAA curve is an aggregate sovereign basis that can reflect issuer mix, liquidity and credit effects. The laboratory models hypothetical cash flows at the two fitted curves. The stress controls apply parallel shifts to each factor and keep the cash-flow amounts and timing fixed.
+
 ## Data provenance
 
 Source: ECB statistics. Daily 1Y–10Y euro-area AAA government zero-coupon spot rates, published as continuously compounded percent per annum. The reader converts percentages to decimals and rejects duplicate, nonfinite or incomplete curve snapshots. Dates without observations are absent. The data below are bundled as compressed copies of the original CSV responses. [ECB methodology](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_area_yield_curves/html/index.en.html) · [ECB reuse policy](https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html)
@@ -48,7 +58,8 @@ Source: ECB statistics. Daily 1Y–10Y euro-area AAA government zero-coupon spot
 |---|---|
 | [`ecb_aaa_history.csv.gz`](../curve_risk/data/ecb_aaa_history.csv.gz) | 2,295 complete curves from 2 January 2017 to 31 December 2025. Includes the September 2022 controlled experiment, forecast warm-up and historical evaluation. [API query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2017-01-01&endPeriod=2025-12-31&format=csvdata) |
 | [`ecb_aaa_2026.csv.gz`](../curve_risk/data/ecb_aaa_2026.csv.gz) | 228 complete curves from 2 January to 20 November 2026. Used for the later-period evaluation and the September 2026 case. [API query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2026-01-01&endPeriod=2026-11-23&format=csvdata) |
+| [`ecb_all_ratings.csv.gz`](../curve_risk/data/ecb_all_ratings.csv.gz) | 2,523 complete curves from 2 January 2017 through 20 November 2026, matched to the AAA calendar in the basis experiment. [API query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_C.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2017-01-01&endPeriod=2026-11-20&format=csvdata) |
 
 ## Scope
 
-The marks isolate benchmark-rate risk in hypothetical, default-free bonds with fixed cash-flow times. Estimates exclude carry, credit spreads, roll-down, financing, repo availability and trading costs. Gross hedge market value is an exposure constraint. The replay measures one-session changes under daily constant-maturity resets and does not model a self-financing fund. The initial project scope drew inspiration from the [Fixed Income Risk Toolkit](https://github.com/inigomace/fixed-income-risk-toolkit).
+The marks isolate benchmark and aggregate basis risk in hypothetical bonds with fixed cash-flow times. Estimates exclude carry, issuer-level spreads, roll-down, financing, repo availability and trading costs. Gross hedge market value is an exposure constraint. The replay measures one-session changes under daily constant-maturity resets and does not model a self-financing fund. The initial project scope drew inspiration from the [Fixed Income Risk Toolkit](https://github.com/inigomace/fixed-income-risk-toolkit).
