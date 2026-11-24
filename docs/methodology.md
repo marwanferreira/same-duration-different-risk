@@ -36,6 +36,12 @@ The linear program represents the excess losses and absolute hedge weights with 
 
 The validation scores every eligible next-session mark in 2020–2025 and January–November 2026. The four investigation dates were chosen for illustration. Expected shortfall uses the fractional mass at the boundary of the empirical 2.5% upper loss tail. The paired bootstrap resamples aligned 20-session blocks within each period, with 2,000 draws and a fixed seed. The report shows percentile intervals for each policy's ES minus the capped blend's ES. The intervals depend on the chosen block length and the sample. The 228-session follow-up has the equivalent of 5.7 tail observations. [Validation results](reports/hedge-validation.md)
 
+### Trading-cost sensitivity
+
+For each policy, compute the difference between today's target hedge face amounts and the previous target amounts. Net changes within each bond, mark their absolute sizes at today's curve, and sum across hedge legs. The first observation assumes the hedge is already held. Each next-session P&L is reduced by this gross turnover value times an assumed 0, 2, 5, or 10 bp charge per euro traded. Recompute empirical expected shortfall from these adjusted losses.
+
+Each policy keeps the same allocations at every charge. The sensitivity isolates hedge-leg changes in a constant-maturity replay and uses illustrative charges. Cash-bond rebalancing, financing, carry, bid–ask variation and market impact remain outside the estimates. [Cost comparison](assets/hedge-costs.png)
+
 ### VaR forecasts
 
 Historical VaR uses the empirical 97.5% quantile from the same full-revaluation scenario losses. The Gaussian EWMA model uses normalized weights with 0.94 decay and a zero-mean normal approximation. Both forecast the next observed session. Evaluation records exception counts, consecutive runs, the peak count in 20 sessions, and mean quantile loss. The illustrative €50,000 escalation limit in the demo is a separate control. A date mismatch in the stale-input drill withholds the case results. [VaR backtest](reports/var-backtest.md) · [VaR chart](assets/var-backtest.png) · [Interactive case results](reports/review-cases.md)
@@ -64,4 +70,4 @@ Source: ECB statistics. Daily 1Y–10Y euro-area AAA government zero-coupon spot
 
 ## Scope
 
-The marks isolate benchmark and aggregate basis risk in hypothetical bonds with fixed cash-flow times. Estimates exclude carry, issuer-level spreads, roll-down, financing, repo availability and trading costs. Gross hedge market value is an exposure constraint. The replay measures one-session changes under daily constant-maturity resets and does not model a self-financing fund. The initial project scope drew inspiration from the [Fixed Income Risk Toolkit](https://github.com/inigomace/fixed-income-risk-toolkit).
+The marks isolate benchmark and aggregate basis risk in hypothetical bonds with fixed cash-flow times. Estimates exclude carry, issuer-level spreads, roll-down, financing, repo availability and instrument-specific execution costs. Gross hedge market value is an exposure constraint. The replay measures one-session changes under daily constant-maturity resets and does not model a self-financing fund. The initial project scope drew inspiration from the [Fixed Income Risk Toolkit](https://github.com/inigomace/fixed-income-risk-toolkit).

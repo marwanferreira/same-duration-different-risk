@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 
@@ -64,5 +65,42 @@ def render(panels: list[dict], output: Path) -> None:
         ha="right", color=MUTED, fontsize=8,
     )
     fig.text(0.96, 0.027, "Source: ECB statistics and daily hedge replay", ha="right", color=MUTED, fontsize=8)
+    fig.savefig(output, dpi=160, facecolor=BACKGROUND)
+    plt.close(fig)
+
+
+def render_costs(panels: list[dict], output: Path) -> None:
+    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize=(12, 4.5), facecolor=BACKGROUND)
+    fig.subplots_adjust(left=0.095, right=0.94, top=0.69, bottom=0.23, wspace=0.2)
+    fig.text(0.07, 0.92, "Stress-testing the hedge with trading costs",
+             fontsize=21, weight="bold", color=INK)
+    fig.text(0.07, 0.835, "Net tail loss versus the simple capped blend at the same assumed cost",
+             fontsize=11, color=MUTED)
+    for axis, panel in zip(np.atleast_1d(axes), panels):
+        axis.set_facecolor(BACKGROUND)
+        axis.set_axisbelow(True)
+        axis.spines[:].set_visible(False)
+        axis.grid(axis="y", color="#d9e0e7", linewidth=0.75)
+        axis.tick_params(length=0, colors=MUTED, labelsize=9)
+        axis.set_title(panel["label"], loc="left", fontsize=12, color=INK, weight="bold")
+        axis.set_xlabel("Assumed cost per euro of hedge traded (bp)", color=MUTED, fontsize=9)
+        axis.axhline(0, color=MUTED, linewidth=0.9)
+        baseline = panel["rows"][0]["cost_levels"]
+        costs = [level["cost_bp"] for level in baseline]
+        axis.set_xticks(costs)
+        for row, color in zip(panel["rows"][1:3], ("#a54124", "#116856")):
+            difference = [
+                (level["tail_loss"] - control["tail_loss"]) / 1_000
+                for level, control in zip(row["cost_levels"], baseline)
+            ]
+            axis.plot(costs, difference, color=color, marker="o", linewidth=1.6,
+                      markersize=4, label=row["strategy"])
+    axes = np.atleast_1d(axes)
+    axes[0].set_ylabel("Change in net 97.5% ES (€k)", color=MUTED, fontsize=9)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower left", bbox_to_anchor=(0.065, 0.035),
+               ncol=2, frameon=False, labelcolor=INK, fontsize=9)
+    fig.text(0.94, 0.052, "Source: ECB statistics and hedge-turnover stress",
+             ha="right", fontsize=8, color=MUTED)
     fig.savefig(output, dpi=160, facecolor=BACKGROUND)
     plt.close(fig)

@@ -26,4 +26,19 @@ All policies use a 125% gross cap and target zero parallel DV01. Each hedge is f
 
 Intervals resample paired 20-session blocks within each period, with 2,000 draws. Negative changes indicate lower ES. The later period has about six observations in its empirical tail and the interval is descriptive.
 
-Source: ECB statistics. Positions, hedge availability and limits are illustrative. Returns exclude carry, financing, execution costs and roll-down.
+## Trading-cost sensitivity
+
+Apply a flat charge to changes in hedge face amounts marked at as-of prices. Bps are per euro of gross hedge traded. The hedge allocations stay fixed across assumed charges. The opening position is treated as already held. Cash-bond rebalancing, carry, financing and roll-down are excluded.
+
+| Period | Policy | Mean daily turnover / NAV | ES at 0 bp | ES at 2 bp | ES at 5 bp | ES at 10 bp |
+|---|---|---:|---:|---:|---:|---:|
+| Historical evaluation | Capped blend | 0.22% | €45,095 | €45,178 | €45,304 | €45,514 |
+| Historical evaluation | ES · 8Y proxy only | 0.49% | €46,473 | €46,717 | €47,153 | €47,950 |
+| Historical evaluation | ES · 10Y capped at 20% of NAV | 0.33% | €20,285 | €20,469 | €20,746 | €21,209 |
+| Historical evaluation | ES · 10Y available | 0.20% | €404 | €495 | €679 | €1,079 |
+| 2026 follow-up | Capped blend | 0.18% | €23,649 | €23,689 | €23,751 | €23,865 |
+| 2026 follow-up | ES · 8Y proxy only | 0.27% | €24,647 | €25,044 | €25,639 | €26,632 |
+| 2026 follow-up | ES · 10Y capped at 20% of NAV | 0.22% | €10,927 | €10,962 | €11,015 | €11,103 |
+| 2026 follow-up | ES · 10Y available | 0.16% | €205 | €277 | €427 | €713 |
+
+Source: ECB statistics. Positions, hedge availability and limits are illustrative.

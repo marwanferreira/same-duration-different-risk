@@ -1,5 +1,6 @@
 """Construct comparable hedge policies for a constant-maturity bond portfolio."""
 
+from collections import defaultdict
 from math import fsum
 
 from .risk import Bond, Portfolio, Position, SpotCurve, five_year_hedge, key_rate_dv01, parallel_risk
@@ -77,3 +78,15 @@ def hedge_policies(barbell: Portfolio, curve: SpotCurve) -> dict[str, tuple[Posi
 
 def gross_hedge_value(hedge: tuple[Position, ...], curve: SpotCurve) -> float:
     return fsum(abs(position.value(curve)) for position in hedge)
+
+
+def hedge_turnover_value(
+    previous: tuple[Position, ...], current: tuple[Position, ...], curve: SpotCurve
+) -> float:
+    """Mark gross changes in signed hedge face amounts at as-of prices."""
+    changes: dict[Bond, float] = defaultdict(float)
+    for position in previous:
+        changes[position.bond] -= position.face
+    for position in current:
+        changes[position.bond] += position.face
+    return fsum(abs(face) * bond.price(curve) for bond, face in changes.items())

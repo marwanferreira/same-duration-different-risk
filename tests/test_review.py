@@ -95,11 +95,33 @@ class ReviewTests(unittest.TestCase):
         sessions = self.sessions[:3]
         marks = replay(sessions)
         self.assertEqual(len(marks), 3 * len(POLICIES))
+        self.assertTrue(all(row.turnover_eur == 0 for row in marks[:len(POLICIES)]))
+        self.assertTrue(any(row.turnover_eur > 0 for row in marks[len(POLICIES):]))
         for session in sessions:
             rows = [row for row in marks if row.realized_on == session.realized_on]
             self.assertEqual(set(row.policy for row in rows), set(POLICIES))
             self.assertTrue(all(row.as_of < row.realized_on for row in rows))
             self.assertTrue(all(row.gross_ratio <= GROSS_CAP + 1e-9 for row in rows))
+
+    def test_cost_stress_charges_only_the_hedge_value_traded(self):
+        from curve_risk.hedges import hedge_turnover_value
+        from curve_risk.risk import Bond, Position
+        from curve_risk.validation import ReplayMark, cost_sensitivity
+
+        curve = self.session.base
+        short, medium, long = Bond(2, 0.02), Bond(5, 0.03), Bond(10, 0.035)
+        old = (Position(short, -100), Position(medium, 50))
+        new = (Position(long, 30), Position(medium, -10), Position(medium, -15))
+        expected_turnover = 100 * short.price(curve) + 75 * medium.price(curve) + 30 * long.price(curve)
+        self.assertAlmostEqual(hedge_turnover_value(old, new, curve), expected_turnover)
+        self.assertEqual(hedge_turnover_value(old, old, curve), 0.0)
+
+        marks = [ReplayMark(self.session.as_of, self.session.realized_on, "blend", -500, 1.25, 100_000)]
+        levels = cost_sensitivity(marks)
+        self.assertEqual([level["cost_bp"] for level in levels], [0, 2, 5, 10])
+        for level, expected in zip(levels, (500, 520, 550, 600)):
+            self.assertAlmostEqual(level["tail_loss"], expected)
+            self.assertAlmostEqual(level["worst_loss"], expected)
 
     def test_bootstrap_uses_empirical_tail_weights_and_paired_dates(self):
         import numpy as np

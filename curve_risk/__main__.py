@@ -1,6 +1,7 @@
 """Regenerate the risk lab reports, interactive review, and figures."""
 
 import argparse
+from importlib.util import find_spec
 from pathlib import Path
 
 from .backtest import calendar_sessions, evaluate, write_backtest
@@ -17,6 +18,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("build"))
     parser.add_argument("--plots", action="store_true", help="Render PNG figures using Matplotlib")
     args = parser.parse_args()
+    if args.plots and find_spec("matplotlib") is None:
+        parser.error("--plots requires Matplotlib. Install with: python -m pip install '.[plots]'")
 
     historical = load_curves(HISTORY)
     history = historical | load_curves(RECENT_CURVES)
@@ -35,11 +38,12 @@ def main() -> None:
         from .backtest_chart import render as plot_var
         from .basis_chart import render as plot_basis
         from .chart import render as plot_experiment
-        from .validation_chart import render as plot_validation
+        from .validation_chart import render as plot_validation, render_costs
 
         plot_experiment(args.output / "curve-twist.png", experiment)
         plot_var(args.output / "var-backtest.png", var_results)
         plot_validation(panels, args.output / "hedge-validation.png")
+        render_costs(panels, args.output / "hedge-costs.png")
         plot_basis(basis, args.output / "sovereign-basis.png")
 
     print(f"Wrote the risk lab to {args.output.resolve()}")

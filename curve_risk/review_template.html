@@ -72,7 +72,7 @@ summary { cursor: pointer; font-weight: 650; font-size: .83rem; color: var(--tea
 #reveal { margin-top: 12px; }
 #comparison { margin-top: 14px; }
 .validation-heading { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
-.period-control { min-width: 12rem; }
+.validation-controls { display: flex; gap: 9px; flex-wrap: wrap; }
 .scroll { overflow: auto; }
 footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
 [hidden] { display: none !important; }
@@ -83,7 +83,7 @@ footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
   .metrics { grid-template-columns: repeat(2, 1fr); }
   .lab-grid { grid-template-columns: 1fr; }
   .validation-heading { display: block; }
-  .period-control { margin-top: 12px; }
+  .validation-controls { margin-top: 12px; }
   #status { align-items: start; flex-direction: column; gap: 4px; }
 }
 </style>
@@ -142,14 +142,17 @@ footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
       <h2>Does the repair hold up outside the case?</h2>
       <p class="quiet indented">Every next-session mark under a 125% gross cap. Plans use only earlier snapshots.</p>
     </div>
-    <div class="period-control"><label for="period">Evaluation period</label><select id="period"></select></div>
+    <div class="validation-controls">
+      <div><label for="period">Evaluation period</label><select id="period"></select></div>
+      <div><label for="cost">Cost per euro traded</label><select id="cost"></select></div>
+    </div>
   </div>
   <p id="period-dates" class="quiet indented"></p>
   <div class="scroll">
-    <table><thead><tr><th scope="col">Policy</th><th scope="col">Sessions</th><th scope="col">Mean gross / NAV</th><th scope="col">Worst loss</th><th scope="col">Realized 97.5% ES</th></tr></thead><tbody id="validation"></tbody></table>
+    <table><thead><tr><th scope="col">Policy</th><th scope="col">Sessions</th><th scope="col">Mean gross / NAV</th><th scope="col">Daily hedge turnover / NAV</th><th scope="col">Worst loss</th><th scope="col">Realized 97.5% ES</th></tr></thead><tbody id="validation"></tbody></table>
   </div>
 </section>
-<footer>Source: ECB statistics. Fictional holdings and limits. Instantaneous curve repricing excludes carry, funding and trading costs.</footer>
+<footer>Source: ECB statistics. Fictional holdings and limits. The cost selector applies illustrative charges to hedge turnover. Carry and funding are excluded.</footer>
 </main>
 <script type="application/json" id="review-data">__REVIEW_DATA__</script>
 <script>
@@ -270,13 +273,19 @@ function renderValidation() {
   const period = data.validation[Number(el("period").value)];
   el("period-dates").textContent = day(period.first) + " through " + day(period.last);
   el("validation").replaceChildren();
-  period.rows.forEach(item => writeRow(el("validation"), [
-    item.strategy, item.sessions.toLocaleString("en-GB"), percent(item.average_gross),
-    euro(item.worst_loss), euro(item.tail_loss),
-  ]));
+  const cost = Number(el("cost").value);
+  period.rows.forEach(item => {
+    const level = item.cost_levels.find(entry => entry.cost_bp === cost);
+    writeRow(el("validation"), [
+      item.strategy, item.sessions.toLocaleString("en-GB"), percent(item.average_gross),
+      (100 * item.average_turnover_nav).toFixed(2) + "%", euro(level.worst_loss), euro(level.tail_loss),
+    ]);
+  });
 }
 options(el("period"), data.validation.map((period, index) => [index, period.label]));
+options(el("cost"), data.validation[0].rows[0].cost_levels.map(level => [level.cost_bp, level.cost_bp + " bp"]));
 el("period").addEventListener("change", renderValidation);
+el("cost").addEventListener("change", renderValidation);
 renderValidation();
 el("case").addEventListener("change", renderCase);
 el("menu").addEventListener("change", renderPlan);

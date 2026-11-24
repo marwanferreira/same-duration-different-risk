@@ -29,6 +29,8 @@ Download either HTML file from the repo and open it locally in a browser. Both d
 
 ![Realized expected shortfall and paired intervals for each hedge policy relative to the capped blend.](docs/assets/hedge-validation.png)
 
+**The 10Y result survived the trading-cost stress.** Daily hedge turnover averaged **0.49% of NAV** for the optimized 8Y proxy and **0.22%** for the simple capped blend in 2020–2025. At an assumed **10 bp per euro traded**, realized tail loss was **€21.2k** with limited 10Y access versus **€45.5k** for the blend. Change the cost assumption in the curve shape demo to see both evaluation periods. [Cost sensitivity chart](docs/assets/hedge-costs.png)
+
 **A two-factor VaR model caught more of the risk, and its remaining misses clustered.** Adding the ECB sovereign basis cut historical exceptions from **712 to 41**, against **38.4** expected. In 2026 it still recorded **12** exceptions, and **six** fell in one 20-session window. Both models used the previous 250 observations and were scored on the same next-session P&L. [Sovereign basis report](docs/reports/sovereign-basis.md)
 
 ![ECB sovereign basis history, VaR exception rates by model, and the cluster of joint-model exceptions in 2026.](docs/assets/sovereign-basis.png)
@@ -56,4 +58,4 @@ The build runs offline after dependency installation and writes both labs, PNGs,
 | `docs/` | Standalone browser labs, published figures, and research reports |
 | `tests/` | Pricing, model timing, hedge constraints, attribution, and validation checks |
 
-Holdings, hedge availability, and limits are illustrative. The study excludes financing, execution costs, carry, and issuer-level risk. [Methods, limitations, and data provenance](docs/methodology.md)
+Holdings, hedge availability, and limits are illustrative. Trading charges are scenario assumptions. Financing, carry, and issuer-level risk are outside the study. [Methods, limitations, and data provenance](docs/methodology.md)

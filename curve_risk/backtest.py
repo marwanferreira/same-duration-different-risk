@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import NormalDist, mean, median, stdev
 
 from .experiment import STARTING_NAV, euro
-from .hedges import gross_hedge_value, hedge_policies
+from .hedges import gross_hedge_value, hedge_policies, hedge_turnover_value
 from .market_data import HISTORY, TENORS, load_curves
 from .risk import BP, KEY_TENORS, Portfolio, SpotCurve, key_rate_dv01, matched_portfolios
 
@@ -112,7 +112,7 @@ def calendar_sessions(curves: dict[date, SpotCurve]) -> list[Session]:
 
 def evaluate(curves: dict[date, SpotCurve]) -> list[Observation]:
     weights = ewma_weights(LOOKBACK)
-    previous_faces = {}
+    previous_hedges = {}
     observations = []
     for session in calendar_sessions(curves):
         as_of, base = session.as_of, session.base
@@ -131,13 +131,8 @@ def evaluate(curves: dict[date, SpotCurve]) -> list[Observation]:
             historical_var, historical_es = historical_tail(losses, CONFIDENCE)
             ewma_var, ewma_es = gaussian_tail(losses, weights)
 
-            faces = tuple(position.face for position in hedge)
-            previous = previous_faces.get(name, faces)
-            turnover = fsum(
-                abs(face - before) * position.bond.price(base)
-                for face, before, position in zip(faces, previous, hedge)
-            )
-            previous_faces[name] = faces
+            turnover = hedge_turnover_value(previous_hedges.get(name, hedge), hedge, base)
+            previous_hedges[name] = hedge
             realized_pnl = shock_pnl(pvs, realized_shock)
             key_rate_pnl = -fsum(
                 dv01 * shock for dv01, shock in zip(key_rate_dv01(portfolio, base), key_shocks)
