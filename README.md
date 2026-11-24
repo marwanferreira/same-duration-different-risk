@@ -6,7 +6,7 @@
 
 Download [risk_review.html](examples/risk_review.html) and open it in a browser. It works offline with the calculations embedded.
 
-On **30 August 2022**, the key-rate-hedged barbell crossed its illustrative €50,000 loss limit. Its three-node curve model explained a **€419 gain**, while moves between those nodes cost **€60,632**. In the demo, switch from **8Y proxy only** to **10Y capped at 20% of NAV** under the same 125% gross hedge budget. As-of expected shortfall falls from **€59,103** to **€25,656**. Reveal the next-session P&L to check what happened on the observed curve.
+On **14 September 2026**, the key-rate-hedged barbell lost **€29,256**, above its **€18,525** historical VaR and within its separate **€50,000** loss limit. A curve move reconstructed from the three monitored maturities shows a loss of only **€14**. The gap comes from moves between those points. Switch from **8Y proxy only** to **10Y capped at 20% of NAV**, with the same 125% gross cap. Estimated tail loss falls from **€24,155** to **€11,351**. The two 2022 cases remain available as larger stress examples.
 
 [![Risk review with a dated loss breach, observed and fitted curve moves, and a hedge comparison.](examples/risk_review_preview.png)](examples/risk_review.html)
 
@@ -108,5 +108,7 @@ The study models daily constant-maturity exposure resets and single-session mark
 Source: ECB statistics, euro-area AAA-rated government zero-coupon spot rates at 1Y–10Y. The repository includes the ECB API's original CSV for 22–27 September 2022, with published observations and metadata intact. The experiment uses 22 September for calibration and 27 September for the replay, converting the published percentage rates to decimals for pricing. [ECB curve methodology](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_area_yield_curves/html/index.en.html) · [Exact API query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2022-09-22&endPeriod=2022-09-27&format=csvdata)
 
 The walk-forward input is the gzipped original ECB API CSV with 2,295 complete curves from January 2017 through December 2025. The input includes the earlier observations needed to initialize the forecasts. Saturdays, Sundays and other dates without ECB observations are skipped. [Daily history query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2017-01-01&endPeriod=2025-12-31&format=csvdata)
+
+The recent case uses a separate original ECB API extract with 228 complete curves from 2 January through 20 November 2026. The 2026 case was selected to illustrate between-node exposure. The 2020–2025 calendar comparison uses its original evaluation period. [2026 ECB data query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2026-01-01&endPeriod=2026-11-23&format=csvdata)
 
 The initial project scope drew inspiration from the [Fixed Income Risk Toolkit](https://github.com/inigomace/fixed-income-risk-toolkit).

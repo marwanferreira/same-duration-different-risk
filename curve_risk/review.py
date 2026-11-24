@@ -13,7 +13,7 @@ from .backtest import (
 )
 from .experiment import STARTING_NAV, euro
 from .hedges import GROSS_CAP, LADDER, gross_hedge_value, hedge_policies
-from .market_data import TENORS, load_curves
+from .market_data import DATA, TENORS, load_curves
 from .planning import optimize_hedge
 from .risk import BP, KEY_TENORS, Bond, Portfolio, SpotCurve, matched_portfolios
 
@@ -29,7 +29,9 @@ MENU_LABELS = {
     "limited": "10Y capped at 20% of NAV",
     "direct": "10Y available",
 }
+RECENT_CURVES = DATA / "ecb_aaa_2026.csv.gz"
 CASES = {
+    date(2026, 9, 14): "A recent VaR exception",
     date(2022, 8, 30): "When the key-rate hedge missed",
     date(2022, 11, 11): "When the 125% cap mattered",
     date(2020, 3, 20): "When the curve shifted unevenly",
@@ -98,7 +100,7 @@ def case_review(session: Session, snapshot_date: date) -> dict:
     replay = discount_changes(session.base, session.realized)
     incumbent_pnl = shock_pnl(pvs, replay)
     fitted_pnl = shock_pnl(pvs, discount_changes(session.base, reconstructed))
-    _, incumbent_es = historical_tail(
+    incumbent_var, incumbent_es = historical_tail(
         [-shock_pnl(pvs, move) for move in session.prior_shocks], CONFIDENCE
     )
 
@@ -123,11 +125,17 @@ def case_review(session: Session, snapshot_date: date) -> dict:
             })
         alternatives[menu] = options
 
+    status = "within_limit"
+    if -incumbent_pnl > LOSS_LIMIT:
+        status = "breach"
+    elif -incumbent_pnl > incumbent_var:
+        status = "var_exception"
     return result | {
-        "status": "breach" if -incumbent_pnl > LOSS_LIMIT else "within_limit",
+        "status": status,
         "incumbent": incumbent_name,
         "incumbent_pnl": incumbent_pnl,
         "incumbent_fit_pnl": fitted_pnl,
+        "incumbent_var": incumbent_var,
         "incumbent_es": incumbent_es,
         "incumbent_gross": gross_hedge_value(incumbent_legs, session.base) / STARTING_NAV,
         "observed": observed,
@@ -177,12 +185,14 @@ def monthly_replay(sessions: list[Session], output: Path) -> dict:
 
 def generate(output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
-    sessions = calendar_sessions(load_curves(HISTORY))
-    keyed = {session.realized_on: session for session in sessions}
+    reference = load_curves(HISTORY)
+    curves = reference | load_curves(RECENT_CURVES)
+    keyed = {session.realized_on: session for session in calendar_sessions(curves)}
     cases = [case_review(keyed[day], keyed[day].as_of) for day in CASES]
-    stale_case = case_review(keyed[date(2022, 8, 30)], date(2022, 8, 26))
+    lead = keyed[next(iter(CASES))]
+    stale_case = case_review(lead, max(day for day in curves if day < lead.as_of))
     stale_case["title"] = "Stale snapshot drill"
-    monthly = monthly_replay(sessions, output)
+    monthly = monthly_replay(calendar_sessions(reference), output)
 
     payload = {"cases": [*cases, stale_case], "monthly": monthly, "menus": MENU_LABELS}
     encoded = json.dumps(payload, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -193,14 +203,15 @@ def generate(output: Path) -> None:
         "# Hedge repair review", "",
         "Historical scenario ES minimized under zero parallel DV01. All alternatives in this table use a 125% gross cap.",
         "All portfolios and limits are illustrative. Source: ECB statistics.", "",
-        "| Realized session | Incumbent | Incumbent P&L | P&L between nodes | Proxy ES | Limited 10Y ES | Unrestricted 10Y ES |",
-        "|---|---|---:|---:|---:|---:|---:|",
+        "| Realized session | Incumbent | Incumbent P&L | Historical VaR | P&L between nodes | Proxy ES | Limited 10Y ES | Unrestricted 10Y ES |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
     ]
     for case in cases:
         proxy, limited, direct = (case["alternatives"][menu][CAPS.index(GROSS_CAP)] for menu in HEDGE_SETS)
         lines.append(
             f'| {case["realized_on"]} | {case["incumbent"]} | {euro(case["incumbent_pnl"])} | '
-            f'{euro(case["incumbent_pnl"] - case["incumbent_fit_pnl"])} | {euro(proxy["es"])} | {euro(limited["es"])} | {euro(direct["es"])} |'
+            f'{euro(case["incumbent_var"])} | {euro(case["incumbent_pnl"] - case["incumbent_fit_pnl"])} | '
+            f'{euro(proxy["es"])} | {euro(limited["es"])} | {euro(direct["es"])} |'
         )
     lines.extend([
         "", "## Calendar sample", "",

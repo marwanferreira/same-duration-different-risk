@@ -77,6 +77,18 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("incumbent_pnl", review)
         self.assertNotIn("alternatives", review)
 
+    def test_recent_case_is_a_var_exception_inside_loss_limit(self):
+        from curve_risk.review import RECENT_CURVES, calendar_sessions, case_review
+
+        curves = load_curves(HISTORY) | load_curves(RECENT_CURVES)
+        review_date = date(2026, 9, 14)
+        session = next(row for row in calendar_sessions(curves) if row.realized_on == review_date)
+        review = case_review(session, session.as_of)
+        self.assertEqual(review["status"], "var_exception")
+        self.assertLess(review["incumbent_var"], -review["incumbent_pnl"])
+        self.assertLess(-review["incumbent_pnl"], review["loss_limit"])
+        self.assertLess(abs(review["incumbent_fit_pnl"]), 100)
+
     def test_calendar_sample_uses_first_observed_session_of_each_month(self):
         from curve_risk.review import month_openings
 

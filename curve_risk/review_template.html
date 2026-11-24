@@ -39,9 +39,9 @@ button[aria-expanded="true"] { color: var(--teal); border-color: var(--teal); }
 section { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 19px; }
 #status { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 13px; }
 #status[data-kind="breach"] { background: #fff1eb; border-color: #ebcec4; }
-#status[data-kind="withheld"] { background: #fff2cf; border-color: #e5cf99; }
+#status[data-kind="withheld"], #status[data-kind="var_exception"] { background: #fff2cf; border-color: #e5cf99; }
 #status-label { color: var(--red); font-weight: 750; }
-#status[data-kind="withheld"] #status-label { color: var(--gold); }
+#status[data-kind="withheld"] #status-label, #status[data-kind="var_exception"] #status-label { color: var(--gold); }
 #status[data-kind="within_limit"] #status-label { color: var(--teal); }
 #status-detail, .quiet { color: var(--muted); font-size: .87rem; line-height: 1.38; }
 .metrics, .lab-grid, .selectors, .plan-metrics { display: grid; gap: 12px; }
@@ -101,7 +101,7 @@ footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
     <section class="metric"><span class="quiet">Incumbent P&amp;L</span><strong id="actual"></strong></section>
     <section class="metric"><span class="quiet">Three-node P&amp;L</span><strong id="interpolated"></strong></section>
     <section class="metric"><span class="quiet">P&amp;L between nodes</span><strong id="residual"></strong></section>
-    <section class="metric"><span class="quiet">Escalation loss limit</span><strong id="limit"></strong></section>
+    <section class="metric"><span class="quiet">Historical 97.5% VaR</span><strong id="var"></strong><small class="quiet" id="limit"></small></section>
   </div>
   <div class="lab-grid">
     <section>
@@ -233,7 +233,8 @@ function renderCase() {
   const item = currentCase();
   el("status").dataset.kind = item.status;
   el("status-label").textContent = item.status === "withheld" ? "Risk result withheld" :
-    item.status === "breach" ? "Loss limit breached" : "Within loss limit";
+    item.status === "breach" ? "Loss limit breached" :
+    item.status === "var_exception" ? "VaR exception · within loss limit" : "Within limits";
   el("status-detail").textContent = item.status === "withheld" ?
     "Received " + day(item.snapshot_date) + ". Expected " + day(item.as_of) + ". Re-run with the correct curve snapshot." :
     item.incumbent + " · as of " + day(item.as_of) + " · marked " + day(item.realized_on);
@@ -242,7 +243,8 @@ function renderCase() {
   pnl("actual", item.incumbent_pnl);
   pnl("interpolated", item.incumbent_fit_pnl);
   pnl("residual", item.incumbent_pnl - item.incumbent_fit_pnl);
-  el("limit").textContent = euro(item.loss_limit);
+  el("var").textContent = euro(item.incumbent_var);
+  el("limit").textContent = "Loss limit " + euro(item.loss_limit);
   el("tenors").replaceChildren();
   item.observed.forEach((value, i) => writeRow(el("tenors"), [i + 1 + "Y", value.toFixed(2), item.fitted[i].toFixed(2)]));
   drawCurve(item.observed, item.fitted);
