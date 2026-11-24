@@ -1,12 +1,31 @@
 # Same Duration, Different Risk
 
-**A Python experiment in what a five-year bond hedge leaves behind.**
+**A euro bond risk lab that measures what matching duration misses, how much hedge exposure buys protection, and where VaR forecasts still fail.**
+
+## Hedge effectiveness over 1,534 sessions
+
+A walk-forward study from January 2020 through December 2025 revalues the same €100 million constant-maturity barbell under four hedge policies. Each policy is sized at the current ECB curve snapshot and marked against the next observed curve.
+
+| Policy | Median gross hedge / NAV | Daily P&L volatility | Worst one-session loss |
+|---|---:|---:|---:|
+| Unhedged | 0% | €226,555 | €1,099,673 |
+| 5Y DV01 hedge | 103% | €57,473 | €346,210 |
+| 125% gross cap | 125% | €14,835 | €117,714 |
+| Full key-rate hedge | 200% | €14,559 | €60,213 |
+
+![Four hedge policies plotted against daily volatility and gross exposure, alongside historical and EWMA VaR forecasts for the key-rate hedge in 2022.](examples/hedge_backtest.png)
+
+- **Typical variation and tail losses tell different stories.** The capped hedge comes within €276 of the full key-rate hedge's daily volatility with roughly 75 percentage points less gross hedge exposure. Its worst realized loss is almost twice as large.
+- **Zero key-rate DV01 still leaves risk.** The fully hedged barbell's worst day, 30 August 2022, lost €60,213. Moves between the three hedge nodes contributed a €60,632 loss, partly offset by €419 of nonlinear P&L on the interpolated shock.
+- **Volatility weighting helped in the 2022 stress window.** The fully hedged barbell breached its 97.5% historical VaR 22 times versus 9 for Gaussian EWMA, with 6.4 expected at nominal coverage. The report includes quantile loss and breach clustering across all four strategies. Over the full sample the five-year hedge had more EWMA breaches despite a lower quantile loss, illustrating why both measures are useful.
+
+[Full walk-forward report](examples/hedge_backtest.md)
+
+## Controlled curve-twist experiment
 
 Two fictional €100 million euro bond portfolios start with the same **€47,861 per bp** of parallel DV01 and take the same five-year hedge. After a curve steepener, the hedged barbell loses **€2.01 million**. The hedged bullet loses **€37,227**. The difference is visible in the key-rate exposures before the shock.
 
 ![Grouped bars compare the bullet and barbell's 2Y, 5Y, and 10Y DV01 and their hedged scenario P&L. The barbell loses €2.01 million in the steepener.](examples/curve_risk.png)
-
-## Risk review
 
 | Scenario | 2Y / 5Y / 10Y move | Bullet before hedge | Barbell before hedge | Bullet after hedge | Barbell after hedge |
 |---|---:|---:|---:|---:|---:|
@@ -28,18 +47,20 @@ The report and tests run offline on Python 3.10+ using the standard library. Run
 
 ```bash
 python3 -m curve_risk.experiment --output build
+python3 -m curve_risk.backtest --output build
 python3 -m unittest discover -s tests -v
 ```
 
-The report command writes `build/risk_report.md` and `build/scenario_pnl.csv`. To regenerate the figure with Matplotlib in a virtual environment:
+The experiment writes `risk_report.md` and `scenario_pnl.csv`. The backtest writes `hedge_backtest.md` and a daily audit CSV with as-of dates, realized dates, gross exposure, turnover, P&L attribution, VaR and expected shortfall. To regenerate both figures with Matplotlib in a virtual environment, run:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install matplotlib
 .venv/bin/python -m curve_risk.chart --output build/curve_risk.png
+.venv/bin/python -m curve_risk.backtest_chart --output build/hedge_backtest.png
 ```
 
-## Method
+## Pricing and scenario method
 
 1. **Price the bonds.** Discount each annual coupon and redemption cash flow at its own continuously compounded ECB spot rate, using `exp(−r × t)`. The bullet holds a 5Y 2.25% bond. The barbell holds a 2Y 2.00% bond and a 10Y 2.50% bond.
 2. **Match starting risk.** Allocate the barbell's €100 million at market value across the two bonds so its parallel DV01 equals the bullet's. DV01 is half the difference between the PVs under the −1 bp and +1 bp bumps. Effective duration scales DV01 by starting market value and one basis point. Effective convexity uses the corresponding central second difference.
@@ -48,6 +69,19 @@ python3 -m venv .venv
 
 The experiment assumes fictional annual-pay, default-free bonds valued on a coupon date. It isolates benchmark rate risk. The historical replay keeps positions and cash-flow times fixed and excludes carry, roll-down, trade costs, funding and credit spreads.
 
+## Backtest and model validation method
+
+1. **Set the hedge at the as-of snapshot.** Reset the barbell to €100 million and match its parallel DV01 to the bullet at that curve. The five-year hedge offsets the parallel total. The full key-rate hedge uses 2Y, 5Y and 8Y hedge bonds to offset the 2Y, 5Y and 10Y buckets. The 8Y issue is an imperfect proxy for the 10Y holding, so it requires substantial gross exposure.
+2. **Apply the gross limit.** Define gross as the sum of absolute hedge-leg market values. Move as far from the five-year hedge toward the full key-rate hedge as the 125% cap allows. Both endpoints are parallel-DV01 neutral to first order, so their blend inherits that property. The cap is an illustrative exposure limit and the blend follows a specified path through the two solutions.
+3. **Forecast on the previous 250 moves.** At each as-of date, apply each previously observed daily shift to the current curve and reprice the current positions. Historical VaR uses the empirical loss quantile. Gaussian EWMA uses a zero-mean normal approximation to those scenario losses, with normalized weights and decay 0.94. Expected shortfall uses the empirical worst-tail average or the Gaussian tail mean, respectively.
+4. **Score on the next observed curve.** Keep positions and cash-flow times fixed over each mark. Record loss exceptions, breach streaks, peak 20-session counts and mean quantile loss. Split each realized P&L into linear three-node risk, nonlinear P&L on the interpolated shock, and the contribution from the observed shape between those nodes.
+
+The study models daily constant-maturity exposure resets and single-session marks. Gross hedge value measures balance-sheet usage by notional market value as a share of NAV. It gives no estimate of required margin, financing cost, execution feasibility or real fund returns. The results depend on the hedge instruments, the three key nodes, and the ECB curve history in this sample.
+
 ## Data
 
 Source: ECB statistics, euro-area AAA-rated government zero-coupon spot rates at 1Y–10Y. The repository includes the ECB API's original CSV for 22–27 September 2022, with published observations and metadata intact. The experiment uses 22 September for calibration and 27 September for the replay, converting the published percentage rates to decimals for pricing. [ECB curve methodology](https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro_area_yield_curves/html/index.en.html) · [Exact API query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2022-09-22&endPeriod=2022-09-27&format=csvdata)
+
+The walk-forward input is the gzipped original ECB API CSV with 2,295 complete curves from January 2017 through December 2025. The input includes the earlier observations needed to initialize the forecasts. Saturdays, Sundays and other dates without ECB observations are skipped. [Daily history query](https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_1Y+SR_2Y+SR_3Y+SR_4Y+SR_5Y+SR_6Y+SR_7Y+SR_8Y+SR_9Y+SR_10Y?startPeriod=2017-01-01&endPeriod=2025-12-31&format=csvdata)
+
+The initial project scope drew inspiration from the [Fixed Income Risk Toolkit](https://github.com/inigomace/fixed-income-risk-toolkit).

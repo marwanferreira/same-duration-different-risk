@@ -3,9 +3,11 @@
 import argparse
 import csv
 from dataclasses import dataclass
+from datetime import date
 from math import fsum
 from pathlib import Path
 
+from .market_data import DATA, load_curves
 from .risk import (
     BP,
     KEY_TENORS,
@@ -22,7 +24,7 @@ BASE_DATE = "2022-09-22"
 REPLAY_DATE = "2022-09-27"
 STARTING_NAV = 100_000_000
 LOSS_BUDGET = 500_000
-CURVE_FILE = Path(__file__).resolve().parents[1] / "data" / "ecb_aaa_spot.csv"
+CURVE_FILE = DATA / "ecb_aaa_spot.csv"
 
 
 @dataclass(frozen=True)
@@ -52,21 +54,10 @@ class Experiment:
     loss_threshold_bp: float
 
 
-def load_curve(date: str) -> SpotCurve:
-    with CURVE_FILE.open(newline="", encoding="utf-8") as source:
-        observations = {
-            int(row["DATA_TYPE_FM"][3:-1]): float(row["OBS_VALUE"]) / 100
-            for row in csv.DictReader(source)
-            if row["TIME_PERIOD"] == date
-        }
-    if sorted(observations) != list(range(1, 11)):
-        raise ValueError(f"Expected all 1Y–10Y ECB spot rates for {date}.")
-    return SpotCurve(tuple(observations[year] for year in range(1, 11)))
-
-
 def run_experiment() -> Experiment:
-    curve = load_curve(BASE_DATE)
-    replay = load_curve(REPLAY_DATE)
+    curves = load_curves(CURVE_FILE)
+    curve = curves[date.fromisoformat(BASE_DATE)]
+    replay = curves[date.fromisoformat(REPLAY_DATE)]
     portfolios = matched_portfolios(curve, STARTING_NAV)
     hedge = five_year_hedge(parallel_risk(portfolios[0], curve).dv01, curve)
     hedged = tuple(

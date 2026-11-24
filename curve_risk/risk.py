@@ -44,10 +44,16 @@ class Bond:
     maturity: int
     coupon: float
 
+    def cashflows(self) -> tuple[float, ...]:
+        """Annual payments per EUR 1 of face, ending at maturity."""
+        return (self.coupon,) * (self.maturity - 1) + (1 + self.coupon,)
+
     def price(self, curve: SpotCurve) -> float:
         """Present value in EUR per EUR 1 of face value."""
-        coupons = fsum(self.coupon * curve.discount(year) for year in range(1, self.maturity + 1))
-        return coupons + curve.discount(self.maturity)
+        return fsum(
+            payment * curve.discount(year)
+            for year, payment in enumerate(self.cashflows(), start=1)
+        )
 
 
 @dataclass(frozen=True)

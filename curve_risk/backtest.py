@@ -1,0 +1,256 @@
+"""Walk-forward hedge and VaR evaluation on daily ECB spot curves."""
+
+import argparse
+import csv
+from dataclasses import astuple, dataclass, fields
+from datetime import date
+from math import ceil, expm1, fsum, sqrt
+from pathlib import Path
+from statistics import NormalDist, mean, median, stdev
+
+from .experiment import STARTING_NAV, euro
+from .hedges import gross_hedge_value, hedge_policies
+from .market_data import DATA, TENORS, load_curves
+from .risk import BP, KEY_TENORS, Portfolio, SpotCurve, key_rate_dv01, matched_portfolios
+
+HISTORY = DATA / "ecb_aaa_history.csv.gz"
+LOOKBACK = 250
+CONFIDENCE = 0.975
+EWMA_DECAY = 0.94
+TEST_START = date(2020, 1, 1)
+NORMAL = NormalDist()
+Z = NORMAL.inv_cdf(CONFIDENCE)
+WINDOWS = {
+    "Full evaluation": (TEST_START, date(2025, 12, 31)),
+    "COVID shock window": (date(2020, 2, 24), date(2020, 4, 30)),
+    "2022 rates sell-off": (date(2022, 1, 1), date(2022, 12, 31)),
+}
+
+
+@dataclass(frozen=True)
+class Observation:
+    as_of: date
+    realized_on: date
+    strategy: str
+    pnl_eur: float
+    linear_key_rate_eur: float
+    nonlinear_pnl_eur: float
+    within_bucket_pnl_eur: float
+    gross_hedge_nav_ratio: float
+    hedge_turnover_nav_ratio: float
+    historical_var_eur: float
+    historical_es_eur: float
+    ewma_var_eur: float
+    ewma_es_eur: float
+
+
+def discount_changes(base: SpotCurve, shocked: SpotCurve) -> tuple[float, ...]:
+    """Exact per-tenor change in the discount factor, relative to its base."""
+    return tuple(
+        expm1(-year * (after - before))
+        for year, before, after in zip(TENORS, base.rates, shocked.rates)
+    )
+
+
+def discounted_cashflows(portfolio: Portfolio, curve: SpotCurve) -> tuple[float, ...]:
+    payments = [0.0] * len(TENORS)
+    for holding in portfolio.positions:
+        for index, cashflow in enumerate(holding.bond.cashflows()):
+            payments[index] += holding.face * cashflow
+    return tuple(payment * curve.discount(year) for year, payment in zip(TENORS, payments))
+
+
+def shock_pnl(base_pvs: tuple[float, ...], changes: tuple[float, ...]) -> float:
+    # Factoring out base PV lets every forecast reuse exact discount shocks
+    # across dates and portfolios, including the effect of large moves.
+    return sum(pv * change for pv, change in zip(base_pvs, changes))
+
+
+def historical_tail(losses: list[float], confidence: float) -> tuple[float, float]:
+    ordered = sorted(losses)
+    count = len(ordered)
+    var = ordered[ceil(confidence * count) - 1]
+    tail_count = (1 - confidence) * count
+    whole = int(tail_count)
+    fraction = tail_count - whole
+    tail_total = sum(ordered[count - whole:]) + fraction * ordered[count - whole - 1]
+    return var, tail_total / tail_count
+
+
+def ewma_weights(size: int) -> tuple[float, ...]:
+    weights = tuple(EWMA_DECAY**lag for lag in reversed(range(size)))
+    total = sum(weights)
+    return tuple(weight / total for weight in weights)
+
+
+def gaussian_tail(losses: list[float], weights: tuple[float, ...]) -> tuple[float, float]:
+    sigma = sqrt(sum(weight * loss**2 for weight, loss in zip(weights, losses)))
+    return Z * sigma, NORMAL.pdf(Z) / (1 - CONFIDENCE) * sigma
+
+
+def evaluate(curves: dict[date, SpotCurve]) -> list[Observation]:
+    timeline = sorted(curves.items())
+    shocks = [
+        discount_changes(previous, current)
+        for (_, previous), (_, current) in zip(timeline, timeline[1:])
+    ]
+    weights = ewma_weights(LOOKBACK)
+    previous_faces = {}
+    observations = []
+    for index in range(LOOKBACK, len(timeline) - 1):
+        as_of, base = timeline[index]
+        realized_on, realized_curve = timeline[index + 1]
+        if realized_on < TEST_START:
+            continue
+
+        prior_shocks = shocks[index - LOOKBACK:index]
+        realized_shock = shocks[index]
+        key_shocks = tuple(
+            (realized_curve.rates[tenor - 1] - base.rates[tenor - 1]) / BP
+            for tenor in KEY_TENORS
+        )
+        reconstructed = discount_changes(base, base.shift(KEY_TENORS, key_shocks))
+        _, barbell = matched_portfolios(base, STARTING_NAV)
+        for name, hedge in hedge_policies(barbell, base).items():
+            portfolio = Portfolio(name, (*barbell.positions, *hedge))
+            pvs = discounted_cashflows(portfolio, base)
+            losses = [-shock_pnl(pvs, change) for change in prior_shocks]
+            historical_var, historical_es = historical_tail(losses, CONFIDENCE)
+            ewma_var, ewma_es = gaussian_tail(losses, weights)
+
+            faces = tuple(position.face for position in hedge)
+            previous = previous_faces.get(name, faces)
+            turnover = fsum(
+                abs(face - before) * position.bond.price(base)
+                for face, before, position in zip(faces, previous, hedge)
+            )
+            previous_faces[name] = faces
+            realized_pnl = shock_pnl(pvs, realized_shock)
+            key_rate_pnl = -fsum(
+                dv01 * shock for dv01, shock in zip(key_rate_dv01(portfolio, base), key_shocks)
+            )
+            reconstructed_pnl = shock_pnl(pvs, reconstructed)
+            observations.append(Observation(
+                as_of, realized_on, name, realized_pnl, key_rate_pnl,
+                reconstructed_pnl - key_rate_pnl, realized_pnl - reconstructed_pnl,
+                gross_hedge_value(hedge, base) / STARTING_NAV,
+                turnover / STARTING_NAV,
+                historical_var, historical_es, ewma_var, ewma_es,
+            ))
+    if not observations:
+        raise ValueError("The curve history does not cover the forecast period and lookback.")
+    return observations
+
+
+def quantile_loss(loss: float, forecast: float) -> float:
+    error = loss - forecast
+    return max(CONFIDENCE * error, (CONFIDENCE - 1) * error)
+
+
+def model_stats(rows: list[Observation], model: str) -> tuple[int, int, int, float, float, float]:
+    forecasts = [getattr(row, f"{model}_var_eur") for row in rows]
+    losses = [-row.pnl_eur for row in rows]
+    hits = [loss > var for loss, var in zip(losses, forecasts)]
+    streak = longest = 0
+    for hit in hits:
+        streak = streak + 1 if hit else 0
+        longest = max(longest, streak)
+    peak_20 = max(sum(hits[max(0, index - 19):index + 1]) for index in range(len(hits)))
+    score = mean(quantile_loss(loss, var) for loss, var in zip(losses, forecasts))
+    avg_es = mean(getattr(row, f"{model}_es_eur") for row in rows)
+    return sum(hits), longest, peak_20, score, median(forecasts), avg_es
+
+
+def write_backtest(rows: list[Observation], output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / "daily_backtest.csv").open("w", encoding="utf-8", newline="") as target:
+        writer = csv.writer(target, lineterminator="\n")
+        columns = tuple(field.name for field in fields(Observation))
+        writer.writerow(columns)
+        for row in rows:
+            writer.writerow(
+                f"{value:.2f}" if column.endswith("_eur")
+                else f"{value:.8f}" if column.endswith("_ratio")
+                else value
+                for column, value in zip(columns, astuple(row))
+            )
+
+    strategies = tuple(dict.fromkeys(row.strategy for row in rows))
+    lines = [
+        "# Walk-forward hedge review", "",
+        f"Realized sessions {rows[0].realized_on} through {rows[-1].realized_on}. "
+        f"Source: ECB statistics. NAV is {euro(STARTING_NAV)} per strategy.", "",
+        "## Hedge effectiveness", "",
+        "| Window | Hedge | Sessions | Daily P&L vol | Worst day | Worst date | Median gross hedge / NAV | Median hedge turnover / NAV |",
+        "|---|---|---:|---:|---:|---|---:|---:|",
+    ]
+    for window, (start, end) in WINDOWS.items():
+        for strategy in strategies:
+            cohort = [row for row in rows if start <= row.realized_on <= end and row.strategy == strategy]
+            if len(cohort) < 2:
+                continue
+            worst = min(cohort, key=lambda row: row.pnl_eur)
+            vol = stdev(row.pnl_eur for row in cohort)
+            gross = median(row.gross_hedge_nav_ratio for row in cohort)
+            turnover = median(row.hedge_turnover_nav_ratio for row in cohort)
+            lines.append(
+                f"| {window} | {strategy} | {len(cohort)} | {euro(vol)} | "
+                f"{euro(worst.pnl_eur)} | {worst.realized_on} | {gross:.2%} | {turnover:.2%} |"
+            )
+
+    lines.extend([
+        "", "## What drove each strategy's worst day", "",
+        "| Hedge | Date | Actual P&L | Linear key-rate P&L | Nonlinear P&L | Within-bucket P&L |",
+        "|---|---|---:|---:|---:|---:|",
+    ])
+    for strategy in strategies:
+        worst = min((row for row in rows if row.strategy == strategy), key=lambda row: row.pnl_eur)
+        lines.append(
+            f"| {strategy} | {worst.realized_on} | {euro(worst.pnl_eur)} | "
+            f"{euro(worst.linear_key_rate_eur)} | {euro(worst.nonlinear_pnl_eur)} | "
+            f"{euro(worst.within_bucket_pnl_eur)} |"
+        )
+    lines.extend([
+        "", "Within-bucket P&L is the difference between full revaluation using all ten "
+        "observed maturities and full revaluation using shocks interpolated from 2Y, 5Y and 10Y. "
+        "The nonlinear term compares the interpolated revaluation with its linear estimate.",
+        "", "## VaR challenger", "",
+        f"Both models forecast one-session {CONFIDENCE:.1%} VaR and expected shortfall using "
+        f"the previous {LOOKBACK} observed curve changes applied to current exposures.", "",
+        "| Window | Hedge | Model | Breaches / expected | Longest streak | Peak breaches in 20 sessions | Mean quantile loss | Median VaR | Mean ES |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|",
+    ])
+    for window, (start, end) in WINDOWS.items():
+        for strategy in strategies:
+            cohort = [row for row in rows if start <= row.realized_on <= end and row.strategy == strategy]
+            if not cohort:
+                continue
+            for model in ("historical", "ewma"):
+                hits, streak, peak, score, var, es = model_stats(cohort, model)
+                lines.append(
+                    f"| {window} | {strategy} | {model.upper() if model == 'ewma' else model.title()} | "
+                    f"{hits} / {len(cohort) * (1 - CONFIDENCE):.1f} | {streak} | {peak} | "
+                    f"{euro(score)} | {euro(var)} | {euro(es)} |"
+                )
+    lines.extend([
+        "", "Quantile loss compares forecast accuracy within a hedge strategy. Lower is better. "
+        "The expected breach count is a calibration reference. Streak and rolling counts describe "
+        "timing within the selected window.", "",
+        "Gross hedge and turnover are marked hedge-leg values relative to starting NAV. "
+        "Turnover excludes the underlying barbell and the initial setup. Cash earns zero over the session. "
+        "The study resets to constant maturity and excludes carry, roll-down, financing and transaction costs.", "",
+    ])
+    (output / "hedge_backtest.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("build"), help="Report directory")
+    args = parser.parse_args()
+    rows = evaluate(load_curves(HISTORY))
+    write_backtest(rows, args.output)
+    print(f"Wrote {args.output / 'hedge_backtest.md'} and {args.output / 'daily_backtest.csv'}.")
+
+
+if __name__ == "__main__":
+    main()
