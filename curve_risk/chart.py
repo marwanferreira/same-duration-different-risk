@@ -10,7 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 
-from .experiment import run_experiment
+from .experiment import Experiment, run_experiment
 from .risk import KEY_TENORS, key_rate_dv01
 
 COLORS = ("#176d92", "#a54124")
@@ -19,8 +19,9 @@ INK = "#172b3b"
 MUTED = "#506273"
 
 
-def render(output: Path) -> None:
-    experiment = run_experiment()
+def render(output: Path, experiment: Experiment | None = None) -> None:
+    if experiment is None:
+        experiment = run_experiment()
     fig, (exposure, stress) = plt.subplots(1, 2, figsize=(12, 5.1), facecolor=BACKGROUND)
     fig.subplots_adjust(left=0.09, right=0.96, top=0.69, bottom=0.18, wspace=0.52)
     fig.text(0.07, 0.92, "Same duration, different risk", fontsize=23, weight="bold", color=INK)

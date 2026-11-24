@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 
-from .backtest import HISTORY, WINDOWS, evaluate
+from .backtest import HISTORY, WINDOWS, Observation, evaluate
 from .chart import BACKGROUND, INK, MUTED
 from .market_data import load_curves
 
@@ -20,8 +20,9 @@ EWMA = "#176d92"
 STRATEGY_COLORS = ("#506273", "#a54124", "#81641c", "#176d92")
 
 
-def render(output: Path) -> None:
-    rows = evaluate(load_curves(HISTORY))
+def render(output: Path, rows: list[Observation] | None = None) -> None:
+    if rows is None:
+        rows = evaluate(load_curves(HISTORY))
     fig, (tradeoff, tail) = plt.subplots(1, 2, figsize=(12, 5.25), facecolor=BACKGROUND)
     fig.subplots_adjust(left=0.085, right=0.96, top=0.72, bottom=0.20, wspace=0.32)
     sessions = len({row.realized_on for row in rows})

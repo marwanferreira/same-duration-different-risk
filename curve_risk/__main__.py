@@ -1,0 +1,43 @@
+"""Regenerate the risk lab reports, interactive review, and figures."""
+
+import argparse
+from pathlib import Path
+
+from .backtest import calendar_sessions, evaluate, write_backtest
+from .experiment import run_experiment, write_report
+from .market_data import HISTORY, RECENT_CURVES, load_curves
+from .review import write_review
+from .validation import replay, summarize, write_replay
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("build"))
+    parser.add_argument("--plots", action="store_true", help="Render PNG figures using Matplotlib")
+    args = parser.parse_args()
+
+    historical = load_curves(HISTORY)
+    sessions = calendar_sessions(historical | load_curves(RECENT_CURVES))
+    marks = replay(sessions)
+    panels = summarize(marks)
+    experiment = run_experiment()
+    var_results = evaluate(historical)
+    write_report(experiment, args.output)
+    write_backtest(var_results, args.output)
+    write_replay(marks, panels, args.output)
+    write_review(sessions, panels, args.output)
+
+    if args.plots:
+        from .backtest_chart import render as plot_var
+        from .chart import render as plot_experiment
+        from .validation_chart import render as plot_validation
+
+        plot_experiment(args.output / "curve-twist.png", experiment)
+        plot_var(args.output / "var-backtest.png", var_results)
+        plot_validation(panels, args.output / "hedge-validation.png")
+
+    print(f"Wrote the risk lab to {args.output.resolve()}")
+
+
+if __name__ == "__main__":
+    main()

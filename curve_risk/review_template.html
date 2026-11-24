@@ -70,6 +70,8 @@ summary { cursor: pointer; font-weight: 650; font-size: .83rem; color: var(--tea
 #realized { margin: 9px 0 0; font-size: .85rem; }
 #reveal { margin-top: 12px; }
 #comparison { margin-top: 14px; }
+.validation-heading { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
+.period-control { min-width: 12rem; }
 .scroll { overflow: auto; }
 footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
 [hidden] { display: none !important; }
@@ -79,6 +81,8 @@ footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
   header > div + div { margin-top: 16px; }
   .metrics { grid-template-columns: repeat(2, 1fr); }
   .lab-grid { grid-template-columns: 1fr; }
+  .validation-heading { display: block; }
+  .period-control { margin-top: 12px; }
   #status { align-items: start; flex-direction: column; gap: 4px; }
 }
 </style>
@@ -131,10 +135,16 @@ footer { margin-top: 15px; font-size: .76rem; color: var(--muted); }
   </div>
 </div>
 <section id="comparison">
-  <h2>Does the repair hold up outside the case?</h2>
-  <p class="quiet indented">First observed session of each month, 2020–2025. All plans use a 125% gross cap. A few sessions can dominate the tail average.</p>
+  <div class="validation-heading">
+    <div>
+      <h2>Does the repair hold up outside the case?</h2>
+      <p class="quiet indented">Every next-session mark under a 125% gross cap. Plans use only earlier snapshots.</p>
+    </div>
+    <div class="period-control"><label for="period">Evaluation period</label><select id="period"></select></div>
+  </div>
+  <p id="period-dates" class="quiet indented"></p>
   <div class="scroll">
-    <table><thead><tr><th scope="col">Policy</th><th scope="col">Sessions</th><th scope="col">Mean gross / NAV</th><th scope="col">Worst loss</th><th scope="col">Realized 97.5% ES</th></tr></thead><tbody id="monthly"></tbody></table>
+    <table><thead><tr><th scope="col">Policy</th><th scope="col">Sessions</th><th scope="col">Mean gross / NAV</th><th scope="col">Worst loss</th><th scope="col">Realized 97.5% ES</th></tr></thead><tbody id="validation"></tbody></table>
   </div>
 </section>
 <footer>Source: ECB statistics. Fictional holdings and limits. Instantaneous curve repricing excludes carry, funding and trading costs.</footer>
@@ -254,9 +264,18 @@ options(el("case"), data.cases.map((item, i) => [i, item.status === "withheld" ?
 options(el("menu"), Object.entries(data.menus));
 options(el("cap"), data.cases[0].alternatives.proxy.map((plan, i) => [i, Math.round(100 * plan.cap) + "%"]));
 el("cap").value = "1";
-data.monthly.rows.forEach(item => writeRow(el("monthly"), [
-  item.strategy, item.sessions, percent(item.average_gross), euro(item.worst_loss), euro(item.tail_loss),
-]));
+function renderValidation() {
+  const period = data.validation[Number(el("period").value)];
+  el("period-dates").textContent = day(period.first) + " through " + day(period.last);
+  el("validation").replaceChildren();
+  period.rows.forEach(item => writeRow(el("validation"), [
+    item.strategy, item.sessions.toLocaleString("en-GB"), percent(item.average_gross),
+    euro(item.worst_loss), euro(item.tail_loss),
+  ]));
+}
+options(el("period"), data.validation.map((period, index) => [index, period.label]));
+el("period").addEventListener("change", renderValidation);
+renderValidation();
 el("case").addEventListener("change", renderCase);
 el("menu").addEventListener("change", renderPlan);
 el("cap").addEventListener("change", renderPlan);

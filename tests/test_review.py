@@ -10,7 +10,7 @@ from curve_risk.market_data import load_curves
 from curve_risk.risk import KEY_TENORS, Portfolio, matched_portfolios
 
 
-@unittest.skipUnless(find_spec("scipy"), "Install requirements-review.txt for hedge optimizer tests.")
+@unittest.skipUnless(find_spec("scipy"), "Install the project dependencies for hedge optimizer tests.")
 class ReviewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -22,7 +22,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_optimizer_enforces_caps_and_parallel_neutrality(self):
         from curve_risk.planning import optimize_hedge
-        from curve_risk.review import DIRECT_BOND, HEDGE_SETS
+        from curve_risk.planning import DIRECT_BOND, HEDGE_SETS
 
         session = self.session
         instruments, leg_caps = HEDGE_SETS["limited"]
@@ -44,7 +44,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_optimizer_can_match_or_beat_feasible_proxy_blend_in_sample(self):
         from curve_risk.planning import optimize_hedge
-        from curve_risk.review import HEDGE_SETS
+        from curve_risk.planning import HEDGE_SETS
 
         session = self.session
         instruments, _ = HEDGE_SETS["proxy"]
@@ -89,19 +89,28 @@ class ReviewTests(unittest.TestCase):
         self.assertLess(-review["incumbent_pnl"], review["loss_limit"])
         self.assertLess(abs(review["incumbent_fit_pnl"]), 100)
 
-    def test_calendar_sample_uses_first_observed_session_of_each_month(self):
-        from curve_risk.review import month_openings
+    def test_replay_emits_each_policy_for_each_session(self):
+        from curve_risk.validation import POLICIES, replay
 
-        chosen = month_openings(self.sessions)
-        self.assertEqual(len(chosen), 72)
-        self.assertEqual(chosen[0].realized_on, date(2020, 1, 2))
-        for session in chosen:
-            day = session.realized_on
-            same_month = [
-                item for item in self.sessions if item.realized_on.year == day.year
-                and item.realized_on.month == day.month
-            ]
-            self.assertEqual(day, min(item.realized_on for item in same_month))
+        sessions = self.sessions[:3]
+        marks = replay(sessions)
+        self.assertEqual(len(marks), 3 * len(POLICIES))
+        for session in sessions:
+            rows = [row for row in marks if row.realized_on == session.realized_on]
+            self.assertEqual(set(row.policy for row in rows), set(POLICIES))
+            self.assertTrue(all(row.as_of < row.realized_on for row in rows))
+            self.assertTrue(all(row.gross_ratio <= GROSS_CAP + 1e-9 for row in rows))
+
+    def test_bootstrap_uses_empirical_tail_weights_and_paired_dates(self):
+        import numpy as np
+
+        from curve_risk.validation import paired_es_interval, tail_average
+
+        losses = np.arange(100, dtype=float)
+        _, expected = historical_tail(losses.tolist(), CONFIDENCE)
+        self.assertAlmostEqual(float(tail_average(losses)), expected)
+        for bound in paired_es_interval(losses.tolist(), (losses + 5).tolist()):
+            self.assertAlmostEqual(bound, 5)
 
 
 if __name__ == "__main__":

@@ -10,10 +10,9 @@ from statistics import NormalDist, mean, median, stdev
 
 from .experiment import STARTING_NAV, euro
 from .hedges import gross_hedge_value, hedge_policies
-from .market_data import DATA, TENORS, load_curves
+from .market_data import HISTORY, TENORS, load_curves
 from .risk import BP, KEY_TENORS, Portfolio, SpotCurve, key_rate_dv01, matched_portfolios
 
-HISTORY = DATA / "ecb_aaa_history.csv.gz"
 LOOKBACK = 250
 CONFIDENCE = 0.975
 EWMA_DECAY = 0.94
@@ -25,6 +24,15 @@ WINDOWS = {
     "COVID shock window": (date(2020, 2, 24), date(2020, 4, 30)),
     "2022 rates sell-off": (date(2022, 1, 1), date(2022, 12, 31)),
 }
+
+
+@dataclass(frozen=True)
+class Session:
+    as_of: date
+    realized_on: date
+    base: SpotCurve
+    realized: SpotCurve
+    prior_shocks: list[tuple[float, ...]]
 
 
 @dataclass(frozen=True)
@@ -88,23 +96,28 @@ def gaussian_tail(losses: list[float], weights: tuple[float, ...]) -> tuple[floa
     return Z * sigma, NORMAL.pdf(Z) / (1 - CONFIDENCE) * sigma
 
 
-def evaluate(curves: dict[date, SpotCurve]) -> list[Observation]:
+def calendar_sessions(curves: dict[date, SpotCurve]) -> list[Session]:
     timeline = sorted(curves.items())
     shocks = [
         discount_changes(previous, current)
         for (_, previous), (_, current) in zip(timeline, timeline[1:])
     ]
+    return [
+        Session(as_of, realized_on, base, realized, shocks[index - LOOKBACK:index])
+        for index, ((as_of, base), (realized_on, realized))
+        in enumerate(zip(timeline, timeline[1:]))
+        if index >= LOOKBACK and realized_on >= TEST_START
+    ]
+
+
+def evaluate(curves: dict[date, SpotCurve]) -> list[Observation]:
     weights = ewma_weights(LOOKBACK)
     previous_faces = {}
     observations = []
-    for index in range(LOOKBACK, len(timeline) - 1):
-        as_of, base = timeline[index]
-        realized_on, realized_curve = timeline[index + 1]
-        if realized_on < TEST_START:
-            continue
-
-        prior_shocks = shocks[index - LOOKBACK:index]
-        realized_shock = shocks[index]
+    for session in calendar_sessions(curves):
+        as_of, base = session.as_of, session.base
+        realized_on, realized_curve = session.realized_on, session.realized
+        realized_shock = discount_changes(base, realized_curve)
         key_shocks = tuple(
             (realized_curve.rates[tenor - 1] - base.rates[tenor - 1]) / BP
             for tenor in KEY_TENORS
@@ -114,7 +127,7 @@ def evaluate(curves: dict[date, SpotCurve]) -> list[Observation]:
         for name, hedge in hedge_policies(barbell, base).items():
             portfolio = Portfolio(name, (*barbell.positions, *hedge))
             pvs = discounted_cashflows(portfolio, base)
-            losses = [-shock_pnl(pvs, change) for change in prior_shocks]
+            losses = [-shock_pnl(pvs, change) for change in session.prior_shocks]
             historical_var, historical_es = historical_tail(losses, CONFIDENCE)
             ewma_var, ewma_es = gaussian_tail(losses, weights)
 

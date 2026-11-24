@@ -9,7 +9,9 @@ from pathlib import Path
 
 from .risk import SpotCurve
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = Path(__file__).with_name("data")
+HISTORY = DATA / "ecb_aaa_history.csv.gz"
+RECENT_CURVES = DATA / "ecb_aaa_2026.csv.gz"
 TENORS = tuple(range(1, 11))
 
 

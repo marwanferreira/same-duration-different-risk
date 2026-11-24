@@ -6,7 +6,21 @@ import numpy as np
 from scipy.optimize import linprog
 
 from .backtest import CONFIDENCE, discounted_cashflows, historical_tail, shock_pnl
+from .hedges import LADDER
 from .risk import BP, Bond, Portfolio, Position, SpotCurve, parallel_risk
+
+
+DIRECT_BOND = Bond(10, 0.035)
+HEDGE_SETS = {
+    "proxy": (LADDER, {}),
+    "limited": ((*LADDER, DIRECT_BOND), {DIRECT_BOND: 0.20}),
+    "direct": ((*LADDER, DIRECT_BOND), {}),
+}
+MENU_LABELS = {
+    "proxy": "8Y proxy only",
+    "limited": "10Y capped at 20% of NAV",
+    "direct": "10Y available",
+}
 
 
 @dataclass(frozen=True)

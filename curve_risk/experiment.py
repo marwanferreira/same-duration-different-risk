@@ -7,7 +7,7 @@ from datetime import date
 from math import fsum
 from pathlib import Path
 
-from .market_data import DATA, load_curves
+from .market_data import HISTORY, load_curves
 from .risk import (
     BP,
     KEY_TENORS,
@@ -24,7 +24,6 @@ BASE_DATE = "2022-09-22"
 REPLAY_DATE = "2022-09-27"
 STARTING_NAV = 100_000_000
 LOSS_BUDGET = 500_000
-CURVE_FILE = DATA / "ecb_aaa_spot.csv"
 
 
 @dataclass(frozen=True)
@@ -55,7 +54,7 @@ class Experiment:
 
 
 def run_experiment() -> Experiment:
-    curves = load_curves(CURVE_FILE)
+    curves = load_curves(HISTORY)
     curve = curves[date.fromisoformat(BASE_DATE)]
     replay = curves[date.fromisoformat(REPLAY_DATE)]
     portfolios = matched_portfolios(curve, STARTING_NAV)

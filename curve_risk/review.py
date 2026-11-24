@@ -1,35 +1,27 @@
-"""Build an offline risk review and a calendar-sampled test of hedge repairs."""
+"""Build an offline risk review and a daily validation of hedge repairs."""
 
 import argparse
-import csv
 import json
-from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from .backtest import (
-    CONFIDENCE, HISTORY, LOOKBACK, TEST_START, discount_changes, discounted_cashflows,
-    historical_tail, shock_pnl,
+    CONFIDENCE,
+    Session,
+    calendar_sessions,
+    discount_changes,
+    discounted_cashflows,
+    historical_tail,
+    shock_pnl,
 )
 from .experiment import STARTING_NAV, euro
-from .hedges import GROSS_CAP, LADDER, gross_hedge_value, hedge_policies
-from .market_data import DATA, TENORS, load_curves
-from .planning import optimize_hedge
-from .risk import BP, KEY_TENORS, Bond, Portfolio, SpotCurve, matched_portfolios
+from .hedges import GROSS_CAP, gross_hedge_value, hedge_policies
+from .market_data import HISTORY, RECENT_CURVES, TENORS, load_curves
+from .planning import HEDGE_SETS, MENU_LABELS, optimize_hedge
+from .risk import BP, KEY_TENORS, Portfolio, matched_portfolios
+from .validation import replay, summarize, write_replay
 
 CAPS = (1.10, GROSS_CAP, 1.50, 2.00)
-DIRECT_BOND = Bond(10, 0.035)
-HEDGE_SETS = {
-    "proxy": (LADDER, {}),
-    "limited": ((*LADDER, DIRECT_BOND), {DIRECT_BOND: 0.20}),
-    "direct": ((*LADDER, DIRECT_BOND), {}),
-}
-MENU_LABELS = {
-    "proxy": "8Y proxy only",
-    "limited": "10Y capped at 20% of NAV",
-    "direct": "10Y available",
-}
-RECENT_CURVES = DATA / "ecb_aaa_2026.csv.gz"
 CASES = {
     date(2026, 9, 14): "A recent VaR exception",
     date(2022, 8, 30): "When the key-rate hedge missed",
@@ -38,36 +30,6 @@ CASES = {
 }
 LOSS_LIMIT = 50_000
 TEMPLATE = Path(__file__).with_name("review_template.html")
-
-
-@dataclass(frozen=True)
-class Session:
-    as_of: date
-    realized_on: date
-    base: SpotCurve
-    realized: SpotCurve
-    prior_shocks: list[tuple[float, ...]]
-
-
-def calendar_sessions(curves: dict[date, SpotCurve]) -> list[Session]:
-    timeline = sorted(curves.items())
-    changes = [discount_changes(base, after) for (_, base), (_, after) in zip(timeline, timeline[1:])]
-    sessions = []
-    for index in range(LOOKBACK, len(timeline) - 1):
-        as_of, base = timeline[index]
-        realized_on, realized = timeline[index + 1]
-        if realized_on >= TEST_START:
-            sessions.append(Session(as_of, realized_on, base, realized, changes[index - LOOKBACK:index]))
-    return sessions
-
-
-def month_openings(sessions: list[Session]) -> list[Session]:
-    """Select the first realized session of each month, by calendar alone."""
-    selected = {}
-    for session in sessions:
-        day = session.realized_on
-        selected.setdefault((day.year, day.month), session)
-    return list(selected.values())
 
 
 def review_curves(session: Session) -> tuple[list[float], list[float]]:
@@ -144,57 +106,19 @@ def case_review(session: Session, snapshot_date: date) -> dict:
     }
 
 
-def monthly_replay(sessions: list[Session], output: Path) -> dict:
-    rows = []
-    for session in month_openings(sessions):
-        _, barbell = matched_portfolios(session.base, STARTING_NAV)
-        baseline = hedge_policies(barbell, session.base)["125% gross cap"]
-        candidates = {"Capped blend": baseline}
-        for menu, (instruments, leg_caps) in HEDGE_SETS.items():
-            key = f"ES · {MENU_LABELS[menu]}"
-            candidates[key] = optimize_hedge(
-                barbell, session.base, session.prior_shocks, instruments, GROSS_CAP, leg_caps
-            ).legs
-
-        for name, hedge in candidates.items():
-            portfolio = Portfolio(name, (*barbell.positions, *hedge))
-            pnl = portfolio.pv_change(session.base, session.realized)
-            rows.append((session.as_of, session.realized_on, name, pnl,
-                         gross_hedge_value(hedge, session.base) / STARTING_NAV))
-
-    with (output / "monthly_repair_replay.csv").open("w", encoding="utf-8", newline="") as target:
-        writer = csv.writer(target, lineterminator="\n")
-        writer.writerow(("as_of", "realized_on", "strategy", "pnl_eur", "gross_nav_ratio"))
-        for as_of, realized, name, pnl, gross in rows:
-            writer.writerow((as_of, realized, name, f"{pnl:.2f}", f"{gross:.8f}"))
-
-    results = []
-    for name in dict.fromkeys(row[2] for row in rows):
-        cohort = [row for row in rows if row[2] == name]
-        losses = [-row[3] for row in cohort]
-        _, es = historical_tail(losses, CONFIDENCE)
-        results.append({
-            "strategy": name,
-            "sessions": len(cohort),
-            "worst_loss": max(losses),
-            "tail_loss": es,
-            "average_gross": sum(row[4] for row in cohort) / len(cohort),
-        })
-    return {"rows": results, "first": str(rows[0][1]), "last": str(rows[-1][1])}
-
-
-def generate(output: Path) -> None:
+def write_review(
+    sessions: list[Session], panels: list[dict], output: Path
+) -> None:
     output.mkdir(parents=True, exist_ok=True)
-    reference = load_curves(HISTORY)
-    curves = reference | load_curves(RECENT_CURVES)
-    keyed = {session.realized_on: session for session in calendar_sessions(curves)}
+    keyed = {session.realized_on: session for session in sessions}
     cases = [case_review(keyed[day], keyed[day].as_of) for day in CASES]
-    lead = keyed[next(iter(CASES))]
-    stale_case = case_review(lead, max(day for day in curves if day < lead.as_of))
+    lead_date = next(iter(CASES))
+    lead_index = next(index for index, session in enumerate(sessions) if session.realized_on == lead_date)
+    lead = sessions[lead_index]
+    stale_case = case_review(lead, sessions[lead_index - 1].as_of)
     stale_case["title"] = "Stale snapshot drill"
-    monthly = monthly_replay(calendar_sessions(reference), output)
 
-    payload = {"cases": [*cases, stale_case], "monthly": monthly, "menus": MENU_LABELS}
+    payload = {"cases": [*cases, stale_case], "validation": panels, "menus": MENU_LABELS}
     encoded = json.dumps(payload, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     html = TEMPLATE.read_text(encoding="utf-8").replace("__REVIEW_DATA__", encoded)
     (output / "risk_review.html").write_text(html, encoding="utf-8")
@@ -213,20 +137,17 @@ def generate(output: Path) -> None:
             f'{euro(case["incumbent_var"])} | {euro(case["incumbent_pnl"] - case["incumbent_fit_pnl"])} | '
             f'{euro(proxy["es"])} | {euro(limited["es"])} | {euro(direct["es"])} |'
         )
-    lines.extend([
-        "", "## Calendar sample", "",
-        "Each row combines one next-session result per month. All policies use a 125% gross cap. "
-        "The small sample makes realized tail averages sensitive to individual sessions.", "",
-        "| Policy | Sessions | Worst loss | Realized 97.5% ES | Mean gross / NAV |",
-        "|---|---:|---:|---:|---:|",
-    ])
-    for row in monthly["rows"]:
-        lines.append(
-            f'| {row["strategy"]} | {row["sessions"]} | {euro(row["worst_loss"])} | '
-            f'{euro(row["tail_loss"])} | {row["average_gross"]:.2%} |'
-        )
     lines.append("")
     (output / "hedge_repair.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def generate(output: Path) -> None:
+    curves = load_curves(HISTORY) | load_curves(RECENT_CURVES)
+    sessions = calendar_sessions(curves)
+    marks = replay(sessions)
+    panels = summarize(marks)
+    write_replay(marks, panels, output)
+    write_review(sessions, panels, output)
 
 
 if __name__ == "__main__":
