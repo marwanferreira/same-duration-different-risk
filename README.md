@@ -1,5 +1,7 @@
 # Same Duration, Different Risk
 
+[![Risk lab tests](https://github.com/marwanferreira/same-duration-different-risk/actions/workflows/tests.yml/badge.svg)](https://github.com/marwanferreira/same-duration-different-risk/actions/workflows/tests.yml)
+
 **Can two bond portfolios with the same duration react very differently to the same market move?**
 
 > I built two simulated €100m bond portfolios with the same duration and gave them the same five-year hedge. In a curve steepener, the bullet lost **€37,000** and the barbell lost **€2.01 million**.
@@ -31,7 +33,9 @@ Download either HTML file from the repo and open it locally in a browser. Both d
 
 **The 10Y result survived the trading-cost stress.** Daily hedge turnover averaged **0.49% of NAV** for the optimized 8Y proxy and **0.22%** for the simple capped blend in 2020–2025. At an assumed **10 bp per euro traded**, realized tail loss was **€21.2k** with limited 10Y access versus **€45.5k** for the blend. Change the cost assumption in the curve shape demo to see both evaluation periods. [Cost sensitivity chart](docs/assets/hedge-costs.png)
 
-**A two-factor VaR model caught more of the risk, and its remaining misses clustered.** Adding the ECB sovereign basis cut historical exceptions from **712 to 41**, against **38.4** expected. In 2026 it still recorded **12** exceptions, and **six** fell in one 20-session window. Both models used the previous 250 observations and were scored on the same next-session P&L. [Sovereign basis report](docs/reports/sovereign-basis.md)
+**A two-factor VaR model got the miss rate right but not the timing.** Adding the ECB sovereign basis cut historical exceptions from **712 to 41** against **38.4** expected (Kupiec coverage test p = 0.67), but the misses came in runs: Christoffersen's independence test rejects at p < 0.001. Rescaling the joint scenarios by recent volatility (Hull–White, EWMA 0.94, fixed in advance) passed both tests in 2020–2025 (p = 0.79 and 0.97) with a lower average VaR. In 2026 it reduced exceptions from **12 to 10**, enough to stop failing the coverage test at 5% (p = 0.10 against 0.02). It did not prevent the September–October cluster of **six** exceptions in 20 sessions.
+
+**The 2026 cluster was a short memory, not a new kind of risk.** All six losses came from the sovereign basis widening against AAA, and none was new: applied to the current book, 19 to 238 earlier sessions since 2017 produced a loss at least as large. The 250-session window had spent a calm 2025 forgetting them. Daily basis P&L had a standard deviation of €47k in the 250 sessions before the cluster and €124k inside it. Using every session since 2017 would have caught 2026 at the right rate (5 exceptions against 5.7), but it fails in 2020–2025, missing too rarely and in runs. A stressed window almost never misses, at two to three times the VaR. Scaling the full history by volatility is the best model in 2020–2025 (39 exceptions, both tests passed), but it misses 2026 too: it shrinks the large old moves to today's calm volatility, which is what made the unscaled history work. No window passes everywhere. The report shows the trade-off and checks that the result holds for decays from 0.90 to 0.99. [Sovereign basis report](docs/reports/sovereign-basis.md)
 
 ![ECB sovereign basis history, VaR exception rates by model, and the cluster of joint-model exceptions in 2026.](docs/assets/sovereign-basis.png)
 

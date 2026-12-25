@@ -124,9 +124,9 @@ footer { margin-top: 13px; font-size: .76rem; color: var(--muted); }
 </div>
 <section id="validation">
   <h2>Did the model see the loss coming?</h2>
-  <p>Both 97.5% VaR forecasts use 250 prior changes and are scored against the same next-session hedged P&amp;L.</p>
+  <p>All three 97.5% VaR forecasts use 250 prior changes and are scored against the same next-session hedged P&amp;L. The third rescales the joint scenarios by recent volatility.</p>
   <div class="scroll">
-    <table><thead><tr><th scope="col">Period</th><th scope="col">VaR model</th><th scope="col">Sessions</th><th scope="col">Exceptions</th><th scope="col">Expected</th><th scope="col">Quantile loss</th></tr></thead><tbody id="validation-table"></tbody></table>
+    <table><thead><tr><th scope="col">Period</th><th scope="col">VaR model</th><th scope="col">Sessions</th><th scope="col">Exceptions</th><th scope="col">Expected</th><th scope="col" title="Kupiec test of the exception rate">Coverage p</th><th scope="col" title="Christoffersen test that misses do not cluster">Independence p</th><th scope="col">Quantile loss</th></tr></thead><tbody id="validation-table"></tbody></table>
   </div>
   <p id="cluster"></p>
 </section>
@@ -234,8 +234,9 @@ function setMode(mode) {
   render();
 }
 el("case").replaceChildren(...data.cases.map((item, i) => new Option(item.title, i)));
+const pval = value => value < 0.001 ? "<0.001" : value.toFixed(3);
 data.validation.forEach(item => row(el("validation-table"), [
-  item.period, item.model, item.sessions.toLocaleString("en-GB"), item.exceptions, item.expected.toFixed(1), euro(item.score),
+  item.period, item.model, item.sessions.toLocaleString("en-GB"), item.exceptions, item.expected.toFixed(1), pval(item.coverage_p), pval(item.independence_p), euro(item.score),
 ]));
 const cluster = data.window;
 el("cluster").textContent = "In 2026, " + cluster.exceptions + " joint VaR exceptions fell in the " +

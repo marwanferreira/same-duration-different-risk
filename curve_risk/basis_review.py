@@ -49,6 +49,7 @@ def write_basis_review(pairs: dict[date, CurvePair], output: Path) -> dict:
     return payload | {
         "history": history,
         "follow_up": [
-            (mark.realized_on, -mark.attribution.total, mark.joint_var) for mark in follow_up
+            (mark.realized_on, -mark.attribution.total, mark.joint_var, mark.filtered_var)
+            for mark in follow_up
         ],
     }

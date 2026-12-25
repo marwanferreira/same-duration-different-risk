@@ -4,7 +4,7 @@ import argparse
 import csv
 from dataclasses import astuple, dataclass, fields
 from datetime import date
-from math import ceil, expm1, fsum, sqrt
+from math import ceil, erfc, expm1, fsum, log, sqrt
 from pathlib import Path
 from statistics import NormalDist, mean, median, stdev
 
@@ -89,6 +89,55 @@ def ewma_weights(size: int) -> tuple[float, ...]:
     weights = tuple(EWMA_DECAY**lag for lag in reversed(range(size)))
     total = sum(weights)
     return tuple(weight / total for weight in weights)
+
+
+def _xlogy(x: float, y: float) -> float:
+    return 0.0 if x == 0 else x * log(y)
+
+
+def kupiec_pof(hits: list[bool], level: float = CONFIDENCE) -> float:
+    """p-value of Kupiec's (1995) proportion-of-failures test: is the exception rate
+    consistent with 1 - level? Likelihood ratio, chi-squared with one degree of freedom."""
+    n, x = len(hits), sum(hits)
+    p, rate = 1 - level, x / n
+    stat = -2 * (_xlogy(n - x, 1 - p) + _xlogy(x, p) - _xlogy(n - x, 1 - rate) - _xlogy(x, rate))
+    return erfc(sqrt(max(stat, 0.0) / 2))
+
+
+def christoffersen_independence(hits: list[bool]) -> float:
+    """p-value of Christoffersen's (1998) independence test: does an exception today
+    change the chance of one tomorrow? First-order Markov likelihood ratio, chi-squared
+    with one degree of freedom."""
+    pairs = list(zip(hits, hits[1:]))
+    n00 = sum(not a and not b for a, b in pairs)
+    n01 = sum(not a and b for a, b in pairs)
+    n10 = sum(a and not b for a, b in pairs)
+    n11 = sum(a and b for a, b in pairs)
+    if n01 + n11 == 0 or n00 + n10 == 0:
+        return 1.0
+    p0 = n01 / (n00 + n01) if n00 + n01 else 0.0
+    p1 = n11 / (n10 + n11) if n10 + n11 else 0.0
+    pooled = (n01 + n11) / len(pairs)
+    restricted = _xlogy(n00 + n10, 1 - pooled) + _xlogy(n01 + n11, pooled)
+    markov = _xlogy(n00, 1 - p0) + _xlogy(n01, p0) + _xlogy(n10, 1 - p1) + _xlogy(n11, p1)
+    return erfc(sqrt(max(-2 * (restricted - markov), 0.0) / 2))
+
+
+def filtered_losses(losses: list[float], decay: float = EWMA_DECAY, seed: int = 20) -> list[float]:
+    """Volatility-scaled historical losses (Hull and White, 1998).
+
+    Each past loss is divided by the EWMA volatility known before it and multiplied by the
+    current EWMA volatility, so a quiet window does not understate risk once volatility has
+    risen, and the reverse. The recursion is seeded with the mean square of the first `seed`
+    losses and runs over the window in date order; only past losses enter.
+    """
+    variance = sum(loss * loss for loss in losses[:seed]) / seed
+    before = []
+    for loss in losses:
+        before.append(sqrt(variance))
+        variance = decay * variance + (1 - decay) * loss * loss
+    current = sqrt(variance)
+    return [loss * current / sigma if sigma > 0 else loss for loss, sigma in zip(losses, before)]
 
 
 def gaussian_tail(losses: list[float], weights: tuple[float, ...]) -> tuple[float, float]:
